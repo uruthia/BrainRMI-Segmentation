@@ -1,0 +1,81 @@
+# Default settings shared by every experiment (the recipe of the final models).
+#
+# - Experiment files start with `base: ../default.yaml` and only list what changes.
+# - Any value can be overridden from the command line, e.g.
+#     python scripts/train.py --config configs/experiments/unet_resnet34.yaml --set training.lr=3.0e-4 data.limit=64
+# - Paths are relative to the repository root (absolute paths also work).
+
+seed: 42
+device: auto            # auto (cuda > mps > cpu) | cuda | mps | cpu
+run_name: null          # null -> "<arch>_<encoder>", e.g. unet_resnet34
+
+paths:
+  data_root: data/raw/kaggle_3m   # the Kaggle dataset folder, see data/README.md
+  splits_dir: data/splits
+  models_dir: models              # checkpoints: models/<run_name>.pth
+  results_dir: results            # outputs: results/<run_name>/
+
+data:
+  # Patient-level split: no patient appears in more than one split.
+  split_csvs:
+    train: train_balanced.csv     # 77 patients, 994 tumor + 994 non-tumor slices
+    val: val.csv                  # 16 patients
+    test: test.csv                # 17 patients
+  limit: null                     # int: random subset of N slices per split (quick smoke runs)
+  img_size: 256                   # 256 = native resolution of the dataset
+  normalize: true                 # ImageNet mean/std of the encoder weights (skipped without pretrained weights)
+  cache: true                     # keep the decoded slices in RAM (~0.8 GB for all splits at 256 px)
+  num_workers: 2
+  augment:                        # applied to the training split only
+    rotate: {limit: 10, p: 0.5}                   # degrees
+    affine: {shift: 0.05, scale: 0.05, p: 0.5}    # fraction of the image size / zoom range
+    hflip_p: 0.5
+    brightness_contrast_p: 0.5
+
+model:
+  arch: Unet                      # any segmentation_models_pytorch architecture
+  encoder: resnet34
+  encoder_weights: imagenet       # null = random initialisation
+
+training:
+  epochs: 50
+  batch_size: 16
+  lr: 1.0e-4
+  optimizer: {name: Adam, params: {}}                     # any torch.optim class + its arguments
+  monitor: {metric: dice, mode: max}                      # val metric for the best checkpoint, early stopping and LR schedule
+  scheduler: {factor: 0.5, patience: 3, min_lr: 1.0e-7}   # ReduceLROnPlateau on the monitored metric; null = off
+  warmup_epochs: 0                # linear LR warm-up before the plateau scheduler takes over
+  grad_clip: null                 # max gradient norm; null = no clipping
+  early_stopping: {patience: 8, min_delta: 0.0}
+  save_checkpoint: true           # keep the best epoch in models/<run_name>.pth
+
+# Turning probabilities into a mask. Training metrics use these values; after training,
+# `calibration` replaces them with the best ones on the validation split (stored in the checkpoint).
+postprocess:
+  threshold: 0.5                  # probability above which a pixel counts as tumor
+  min_area: 0                     # connected components smaller than this (pixels) are removed
+
+calibration:
+  enabled: true
+  split: val
+  thresholds: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+  min_areas: [0, 16, 32, 64, 128, 256]
+
+wandb:
+  mode: online                    # online | offline | disabled (offline is used automatically without an API key)
+  entity: null                    # null = your default W&B entity
+  project: BrainTumor_segmentation
+  group: null
+  tags: []
+
+evaluation:
+  split: test
+  n_prediction_samples: 5         # prediction figures saved per evaluation (tumor slices)
+  bootstrap: 1000                 # patient-level bootstrap resamples for the 95% confidence intervals
+
+gradcam:
+  split: test
+  n_samples: 10
+  target_layer: auto              # auto = last encoder block; or a module path such as decoder.blocks.0
+  use_positive_only: true         # explain only the pixels predicted as tumor
+  use_abs_gradients: false        # true = the "Grad-CAM + ABS" variant (absolute gradients)

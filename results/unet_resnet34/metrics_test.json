@@ -1,0 +1,52 @@
+{
+  "checkpoint": "models/unet_resnet34.pth",
+  "split": "test",
+  "slices": 523,
+  "patients": 17,
+  "postprocess": {
+    "threshold": 0.3,
+    "min_area": 64
+  },
+  "loss": 0.3753863154816126,
+  "dice": 0.8869997183314983,
+  "iou": 0.7969447384162334,
+  "pixel_acc": 0.9976824729438037,
+  "detection_acc": 0.9655831739961759,
+  "tumor_dice": 0.784637491726641,
+  "empty_fp_rate": 0.008571428571428572,
+  "ci95": {
+    "dice": [
+      0.8620934321889092,
+      0.9057292682604264
+    ],
+    "iou": [
+      0.7576135508457678,
+      0.8277012645280347
+    ],
+    "pixel_acc": [
+      0.9964634649964648,
+      0.9985922881413352
+    ],
+    "detection_acc": [
+      0.9497301792901319,
+      0.9811012226418654
+    ],
+    "tumor_dice": [
+      0.7203098736611667,
+      0.8312573948066015
+    ],
+    "empty_fp_rate": [
+      0.0,
+      0.0190521978021978
+    ]
+  },
+  "provenance": {
+    "git_commit": "f0ccb7c678a3b7ef330f1938c465f1b85c62a143",
+    "git_dirty": false,
+    "python": "3.12.14",
+    "torch": "2.14.1",
+    "segmentation_models_pytorch": "0.5.0",
+    "albumentations": "2.0.8",
+    "device": "mps"
+  }
+}

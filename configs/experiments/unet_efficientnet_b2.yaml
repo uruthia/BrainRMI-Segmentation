@@ -1,0 +1,8 @@
+# Final U-Net with an EfficientNet-B2 encoder (training recipe in default.yaml).
+base: ../default.yaml
+
+model:
+  encoder: efficientnet-b2
+
+wandb:
+  tags: [final]

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brain-mri-seg"
+version = "0.2.0"
+description = "Brain tumor segmentation on the LGG MRI dataset with U-Net models and Grad-CAM"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.2",
+    "segmentation-models-pytorch>=0.5,<0.6",
+    # last MIT-licensed release (its successor AlbumentationsX is AGPL)
+    "albumentations==2.0.8",
+    # headless only: installing opencv-python as well breaks the cv2 module
+    "opencv-python-headless>=4.10,<5",
+    "numpy",
+    "pandas",
+    "matplotlib",
+    "pyyaml",
+    "tqdm",
+    # >=0.22.3 accepts the new, longer W&B API keys
+    "wandb>=0.22.3",
+    "python-dotenv",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "jupyterlab",
+    "ipykernel",
+    "nbconvert",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

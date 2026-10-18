@@ -1,0 +1,37 @@
+# Hyper-parameter grid search: short runs over every combination of the `grid`
+# values (the settings of the original Train.ipynb).
+#   python scripts/grid_search.py --config configs/grid_search.yaml --dry-run   # list the runs
+#   python scripts/grid_search.py --config configs/grid_search.yaml
+# Summary of all runs: results/grid_search/summary.csv
+base: default.yaml
+
+run_name: grid
+
+paths:
+  results_dir: results/grid_search
+
+training:
+  epochs: 8
+  warmup_epochs: 3
+  grad_clip: 1.0
+  scheduler: {factor: 0.7, patience: 1, min_lr: 0.0}
+  early_stopping: {patience: 3, min_delta: 0.0}
+  save_checkpoint: false          # 32 checkpoints would take about 2 GB
+
+calibration:
+  enabled: false
+
+wandb:
+  group: grid_search
+
+# Dotted config key -> list of values. Every combination is one run (2 x 2 x 2 x 4 = 32).
+# A value replaces the whole config entry (e.g. the full optimizer block).
+grid:
+  model.encoder: [resnet34, efficientnet-b2]
+  training.batch_size: [8, 16]
+  training.lr: [1.0e-3, 1.0e-4]
+  training.optimizer:
+    - {name: SGD, params: {}}
+    - {name: SGD, label: SGD_Momentum, params: {momentum: 0.9, nesterov: true}}
+    - {name: RMSprop, params: {momentum: 0.9}}
+    - {name: Adam, params: {}}

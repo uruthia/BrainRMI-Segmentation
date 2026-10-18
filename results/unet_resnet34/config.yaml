@@ -1,0 +1,92 @@
+seed: 42
+device: auto
+run_name: unet_resnet34
+paths:
+  data_root: data/raw/kaggle_3m
+  splits_dir: data/splits
+  models_dir: models
+  results_dir: results
+data:
+  split_csvs:
+    train: train_balanced.csv
+    val: val.csv
+    test: test.csv
+  limit: null
+  img_size: 256
+  normalize: true
+  cache: true
+  num_workers: 2
+  augment:
+    rotate:
+      limit: 10
+      p: 0.5
+    affine:
+      shift: 0.05
+      scale: 0.05
+      p: 0.5
+    hflip_p: 0.5
+    brightness_contrast_p: 0.5
+model:
+  arch: Unet
+  encoder: resnet34
+  encoder_weights: imagenet
+training:
+  epochs: 50
+  batch_size: 16
+  lr: 0.0001
+  optimizer:
+    name: Adam
+    params: {}
+  monitor:
+    metric: dice
+    mode: max
+  scheduler:
+    factor: 0.5
+    patience: 3
+    min_lr: 1.0e-07
+  warmup_epochs: 0
+  grad_clip: null
+  early_stopping:
+    patience: 8
+    min_delta: 0.0
+  save_checkpoint: true
+postprocess:
+  threshold: 0.3
+  min_area: 64
+calibration:
+  enabled: true
+  split: val
+  thresholds:
+  - 0.1
+  - 0.2
+  - 0.3
+  - 0.4
+  - 0.5
+  - 0.6
+  - 0.7
+  - 0.8
+  - 0.9
+  min_areas:
+  - 0
+  - 16
+  - 32
+  - 64
+  - 128
+  - 256
+wandb:
+  mode: online
+  entity: null
+  project: BrainTumor_segmentation
+  group: null
+  tags:
+  - final
+evaluation:
+  split: test
+  n_prediction_samples: 5
+  bootstrap: 1000
+gradcam:
+  split: test
+  n_samples: 10
+  target_layer: auto
+  use_positive_only: true
+  use_abs_gradients: false
