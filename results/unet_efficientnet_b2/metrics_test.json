@@ -41,8 +41,8 @@
     ]
   },
   "provenance": {
-    "git_commit": "82a07682eb8a524f01bc91ea3976d65c10c41899",
-    "git_dirty": true,
+    "git_commit": "f0ccb7c678a3b7ef330f1938c465f1b85c62a143",
+    "git_dirty": false,
     "python": "3.12.14",
     "torch": "2.14.1",
     "segmentation_models_pytorch": "0.5.0",
