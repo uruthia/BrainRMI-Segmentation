@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 from .config import resolve_path
+from .utils import provenance
 
 
 def build_model(cfg: dict, pretrained: bool = True) -> nn.Module:
@@ -30,7 +31,10 @@ def checkpoint_path(cfg: dict) -> Path:
 
 
 def save_checkpoint(path: str | Path, model: nn.Module, cfg: dict, epoch: int, metrics: dict) -> None:
-    """Weights plus the config that produced them (plain types only, as torch.load expects)."""
+    """Weights plus the config that produced them (plain types only, as torch.load expects).
+
+    cfg["postprocess"] holds the threshold and minimum area to use with these weights.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
@@ -39,7 +43,7 @@ def save_checkpoint(path: str | Path, model: nn.Module, cfg: dict, epoch: int, m
             "config": cfg,
             "epoch": int(epoch),
             "metrics": {k: float(v) for k, v in metrics.items()},
-            "smp_version": smp.__version__,
+            "provenance": provenance(next(model.parameters()).device),
         },
         path,
     )
@@ -50,13 +54,20 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
 
     Accepts checkpoints written by save_checkpoint and the raw state_dicts saved by the
     original notebooks; the latter carry no config, so `cfg` must describe the model.
-    The architecture always comes from the checkpoint when it has one; other settings
-    (paths, data, ...) come from `cfg` if given.
+    The architecture, the input size and normalisation, and the calibrated post-processing always
+    come from the checkpoint when it has them; other settings (paths, ...) come from `cfg` if given.
     """
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
     if "state_dict" in ckpt:
         state_dict, saved = ckpt["state_dict"], ckpt["config"]
-        cfg = saved if cfg is None else {**cfg, "model": saved["model"]}
+        if cfg is None:
+            cfg = saved
+        else:
+            cfg = {**cfg, "model": saved["model"]}
+            cfg["data"] = {**cfg["data"], "img_size": saved["data"]["img_size"],
+                           "normalize": saved["data"].get("normalize", False)}
+            if "postprocess" in saved:
+                cfg["postprocess"] = saved["postprocess"]
     elif cfg is None:
         raise ValueError(f"{path} holds only weights (original notebooks): pass the matching config too.")
     else:

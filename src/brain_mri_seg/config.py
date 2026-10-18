@@ -30,6 +30,15 @@ def resolve_path(path: str | Path) -> Path:
     return path if path.is_absolute() else project_root() / path
 
 
+def display_path(path: str | Path) -> str:
+    """`path` relative to the repository root when it is inside it (for reports that others read)."""
+    path = Path(path).resolve()
+    try:
+        return str(path.relative_to(project_root()))
+    except ValueError:
+        return str(path)
+
+
 def deep_merge(base: dict, override: dict) -> dict:
     """Copy of `base` updated with `override`; nested dicts are merged key by key."""
     merged = copy.deepcopy(base)

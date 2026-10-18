@@ -13,6 +13,7 @@ from torch import nn
 from . import visualization as viz
 from .config import apply_overrides, resolve_path
 from .data import build_dataset, select_samples
+from .metrics import binarize
 from .models import checkpoint_path, get_target_layer, load_checkpoint
 from .utils import get_device
 
@@ -62,6 +63,7 @@ class GradCAM:
         x = image.unsqueeze(0).to(device) if image.ndim == 3 else image.to(device)
         self.model.eval()
         self.model.zero_grad(set_to_none=True)
+        self.activations = self.gradients = None  # never reuse the maps of a previous image
         with torch.enable_grad():
             logits = self.model(x)
             prob = torch.sigmoid(logits)
@@ -87,7 +89,7 @@ def run_gradcam(checkpoint: str | Path | None = None, cfg: dict | None = None,
     model, cfg = load_checkpoint(checkpoint, cfg)
     cfg = apply_overrides(cfg, overrides)
     model.to(get_device(cfg["device"]))
-    g, threshold = cfg["gradcam"], cfg["training"]["threshold"]
+    g, pp = cfg["gradcam"], cfg["postprocess"]
 
     dataset = build_dataset(cfg, g["split"])
     # one folder per variant, so comparing settings does not overwrite figures
@@ -98,9 +100,10 @@ def run_gradcam(checkpoint: str | Path | None = None, cfg: dict | None = None,
     with GradCAM(model, get_target_layer(model, g["target_layer"])) as cam:
         for idx in select_samples(dataset.df, g["n_samples"], seed=cfg["seed"]):
             row = dataset.df.iloc[idx]
-            heatmap, prob = cam(dataset[idx][0], g["use_positive_only"], g["use_abs_gradients"], threshold)
+            heatmap, prob = cam(dataset[idx][0], g["use_positive_only"], g["use_abs_gradients"], pp["threshold"])
             image, mask = dataset.raw(idx)
+            pred = binarize(prob, pp["threshold"], pp["min_area"])
             name = f"{row['patient']}_{row['slice_num']}"
-            fig = viz.plot_gradcam(image, heatmap, prob, mask, threshold, title=f"{cfg['run_name']} | {name}")
+            fig = viz.plot_gradcam(image, heatmap, mask, pred, title=f"{cfg['run_name']} | {name}")
             saved.append(viz.save_figure(fig, out_dir / f"{name}.png"))
     return saved

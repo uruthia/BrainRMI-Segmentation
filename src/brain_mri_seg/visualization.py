@@ -222,11 +222,11 @@ def plot_samples(images: list[np.ndarray], masks: list[np.ndarray], titles: list
 
 
 @_styled
-def plot_prediction(image_bgr, mask, prob, threshold: float = 0.5, title: str = ""):
-    """Ground truth vs predicted outline on the slice, and the predicted tumor probability."""
+def plot_prediction(image_bgr, mask, prob, pred, title: str = ""):
+    """Ground truth vs predicted outline (`pred`: the post-processed mask) on the slice, and the tumor probability."""
     fig, axes = plt.subplots(1, 2, figsize=(8, 4.2))
     _show_mri(axes[0], image_bgr, "Outlines")
-    _contours(axes[0], mask, prob > threshold)
+    _contours(axes[0], mask, pred)
     _contour_legend(axes[0])
     im = axes[1].imshow(prob, cmap=SEQUENTIAL, vmin=0, vmax=1)
     axes[1].set_title("Tumor probability")
@@ -237,11 +237,11 @@ def plot_prediction(image_bgr, mask, prob, threshold: float = 0.5, title: str = 
 
 
 @_styled
-def plot_gradcam(image_bgr, cam, prob, mask, threshold: float = 0.5, title: str = ""):
-    """Outlines (ground truth vs prediction) next to the Grad-CAM heatmap over the slice."""
+def plot_gradcam(image_bgr, cam, mask, pred, title: str = ""):
+    """Outlines (ground truth vs predicted mask `pred`) next to the Grad-CAM heatmap over the slice."""
     fig, axes = plt.subplots(1, 2, figsize=(8, 4.2))
     _show_mri(axes[0], image_bgr, "Outlines")
-    _contours(axes[0], mask, prob > threshold)
+    _contours(axes[0], mask, pred)
     _contour_legend(axes[0])
     _show_mri(axes[1], image_bgr, "Grad-CAM")
     im = axes[1].imshow(cam, cmap=_OVERLAY, vmin=0, vmax=1)
@@ -251,11 +251,11 @@ def plot_gradcam(image_bgr, cam, prob, mask, threshold: float = 0.5, title: str 
 
 
 @_styled
-def plot_cam_grid(image_bgr, mask, prob, cams: dict[str, np.ndarray], threshold: float = 0.5, title: str = ""):
-    """One slice: outlines, then one Grad-CAM overlay per entry of `cams` (e.g. variants or models)."""
+def plot_cam_grid(image_bgr, mask, pred, cams: dict[str, np.ndarray], title: str = ""):
+    """One slice: outlines (ground truth vs predicted mask `pred`), then one Grad-CAM overlay per entry of `cams`."""
     fig, axes = plt.subplots(1, 1 + len(cams), figsize=(3.6 * (1 + len(cams)), 4))
     _show_mri(axes[0], image_bgr, "Outlines")
-    _contours(axes[0], mask, prob > threshold)
+    _contours(axes[0], mask, pred)
     _contour_legend(axes[0])
     for ax, (name, cam) in zip(axes[1:], cams.items()):
         _show_mri(ax, image_bgr, name)
@@ -266,10 +266,11 @@ def plot_cam_grid(image_bgr, mask, prob, cams: dict[str, np.ndarray], threshold:
 
 
 @_styled
-def plot_history(history: pd.DataFrame):
-    """Loss, Dice and IoU per epoch for train and validation; the best epoch (lowest val loss) is marked."""
+def plot_history(history: pd.DataFrame, metric: str = "dice", mode: str = "max"):
+    """Loss, Dice and IoU per epoch for train and validation; the best epoch (by val `metric`) is marked."""
     fig, axes = plt.subplots(1, 3, figsize=(13, 3.6))
-    best = history.loc[history["val_loss"].idxmin(), "epoch"]
+    values = history[f"val_{metric}"]
+    best = history.loc[values.idxmax() if mode == "max" else values.idxmin(), "epoch"]
     for ax, metric in zip(axes, ("loss", "dice", "iou")):
         ax.plot(history["epoch"], history[f"train_{metric}"], color=BLUE, label="train")
         ax.plot(history["epoch"], history[f"val_{metric}"], color=ORANGE, label="val")

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from brain_mri_seg.data import build_loader, load_split
+from brain_mri_seg.data import BrainMRIDataset, build_loader, build_transforms, load_split
 from brain_mri_seg.engine import run_evaluation, run_training
 from brain_mri_seg.gradcam import GradCAM, run_gradcam
 from brain_mri_seg.models import build_model, checkpoint_path, get_target_layer, load_checkpoint, save_checkpoint
@@ -22,13 +22,27 @@ def test_splits_are_patient_level(data_cfg):
         assert all(Path(p).is_file() for p in df["image_path"]) and all(Path(p).is_file() for p in df["mask_path"])
 
 
-@pytest.mark.parametrize("split,train", [("train", True), ("val", False)])
-def test_loader_batches(data_cfg, split, train):
+@pytest.mark.parametrize("split,train,workers", [("train", True, 0), ("val", False, 0), ("train", True, 2)])
+def test_loader_batches(data_cfg, split, train, workers):
+    data_cfg["data"]["num_workers"] = workers  # 2 workers also runs seed_worker and the shared cache
     images, masks = next(iter(build_loader(data_cfg, split, train=train)))
-    assert images.shape == (4, 3, 128, 128) and images.dtype == torch.float32
-    assert 0 <= images.min() and images.max() <= 1
-    assert masks.shape == (4, 1, 128, 128)
+    assert images.shape == (4, 3, 256, 256) and images.dtype == torch.float32
+    assert 0 <= images.min() and images.max() <= 1  # no pretrained weights in the test config: no normalisation
+    assert masks.shape == (4, 1, 256, 256)
     assert set(masks.unique().tolist()) <= {0.0, 1.0}
+
+
+def test_imagenet_normalisation_and_cache(data_cfg):
+    data_cfg["model"]["encoder_weights"] = "imagenet"
+    df = load_split(data_cfg, "val")
+    cached = BrainMRIDataset(df, 256, build_transforms(data_cfg, train=False), cache=True)
+    plain = BrainMRIDataset(df, 256, build_transforms(data_cfg, train=False), cache=False)
+    image, _ = cached[0]
+    torch.testing.assert_close(image, plain[0][0])
+    assert image.min() < 0  # (x - mean) / std
+    raw, _ = cached.raw(0)
+    raw[:] = 0  # the cache hands out copies
+    assert cached.raw(0)[0].any()
 
 
 def test_forward_backward(cfg):
@@ -62,6 +76,10 @@ def test_gradcam_heatmap(cfg, encoder, use_abs):
     layer = get_target_layer(model)
     with GradCAM(model, layer) as cam:
         heatmap, prob = cam(torch.rand(3, 64, 64), use_abs_gradients=use_abs)
+        assert cam.gradients is not None
+        model.encoder.requires_grad_(False)  # no gradient can reach the layer now
+        with pytest.raises(RuntimeError):
+            cam(torch.rand(3, 64, 64))  # must not silently reuse the previous gradients
     assert heatmap.shape == prob.shape == (64, 64)
     assert heatmap.min() >= 0 and heatmap.max() <= 1
     assert not layer._forward_hooks  # hooks removed on exit
@@ -76,11 +94,17 @@ def test_train_evaluate_gradcam_end_to_end(data_cfg):
     best = run_training(cfg)
     run_dir = Path(cfg["paths"]["results_dir"]) / cfg["run_name"]
     assert checkpoint_path(cfg).is_file()
-    assert {"config.yaml", "history.csv", "curves.png"} <= {p.name for p in run_dir.iterdir()}
+    assert {"config.yaml", "history.csv", "curves.png", "calibration.csv"} <= {p.name for p in run_dir.iterdir()}
     assert best["epoch"] in (1, 2)
+    _, saved_cfg = load_checkpoint(checkpoint_path(cfg))
+    assert saved_cfg["postprocess"]["threshold"] in cfg["calibration"]["thresholds"]
 
+    cfg["evaluation"]["bootstrap"] = 20
     report = run_evaluation(cfg=cfg)
     assert json.loads((run_dir / "metrics_test.json").read_text())["slices"] == report["slices"] == 8
     assert 0 <= report["dice"] <= 1
+    assert report["postprocess"] == saved_cfg["postprocess"]
+    assert set(report["ci95"]) >= {"dice", "tumor_dice"} and report["provenance"]["torch"]
+    assert (run_dir / "per_patient_test.csv").is_file()
 
     assert all(p.is_file() for p in run_gradcam(cfg=cfg))

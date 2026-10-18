@@ -18,6 +18,9 @@ training:
   early_stopping: {patience: 3, min_delta: 0.0}
   save_checkpoint: false          # 32 checkpoints would take about 2 GB
 
+calibration:
+  enabled: false
+
 wandb:
   group: grid_search
 

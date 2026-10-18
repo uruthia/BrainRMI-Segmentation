@@ -6,7 +6,7 @@
 # - Paths are relative to the repository root (absolute paths also work).
 
 seed: 42
-device: mps             # cuda | mps | cpu
+device: auto            # auto (cuda > mps > cpu) | cuda | mps | cpu
 run_name: null          # null -> "<arch>_<encoder>", e.g. unet_resnet34
 
 paths:
@@ -22,7 +22,9 @@ data:
     val: val.csv                  # 16 patients
     test: test.csv                # 17 patients
   limit: null                     # int: random subset of N slices per split (quick smoke runs)
-  img_size: 128
+  img_size: 256                   # 256 = native resolution of the dataset
+  normalize: true                 # ImageNet mean/std of the encoder weights (skipped without pretrained weights)
+  cache: true                     # keep the decoded slices in RAM (~0.8 GB for all splits at 256 px)
   num_workers: 2
   augment:                        # applied to the training split only
     rotate: {limit: 10, p: 0.5}                   # degrees
@@ -40,16 +42,28 @@ training:
   batch_size: 16
   lr: 1.0e-4
   optimizer: {name: Adam, params: {}}                     # any torch.optim class + its arguments
-  scheduler: {factor: 0.5, patience: 3, min_lr: 1.0e-7}   # ReduceLROnPlateau on the val loss; null = off
+  monitor: {metric: dice, mode: max}                      # val metric for the best checkpoint, early stopping and LR schedule
+  scheduler: {factor: 0.5, patience: 3, min_lr: 1.0e-7}   # ReduceLROnPlateau on the monitored metric; null = off
   warmup_epochs: 0                # linear LR warm-up before the plateau scheduler takes over
   grad_clip: null                 # max gradient norm; null = no clipping
   early_stopping: {patience: 8, min_delta: 0.0}
+  save_checkpoint: true           # keep the best epoch in models/<run_name>.pth
+
+# Turning probabilities into a mask. Training metrics use these values; after training,
+# `calibration` replaces them with the best ones on the validation split (stored in the checkpoint).
+postprocess:
   threshold: 0.5                  # probability above which a pixel counts as tumor
-  save_checkpoint: true           # keep the epoch with the best val loss in models/<run_name>.pth
+  min_area: 0                     # connected components smaller than this (pixels) are removed
+
+calibration:
+  enabled: true
+  split: val
+  thresholds: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+  min_areas: [0, 16, 32, 64, 128, 256]
 
 wandb:
   mode: online                    # online | offline | disabled (offline is used automatically without an API key)
-  entity: MLteamproject
+  entity: null                    # null = your default W&B entity
   project: BrainTumor_segmentation
   group: null
   tags: []
@@ -57,6 +71,7 @@ wandb:
 evaluation:
   split: test
   n_prediction_samples: 5         # prediction figures saved per evaluation (tumor slices)
+  bootstrap: 1000                 # patient-level bootstrap resamples for the 95% confidence intervals
 
 gradcam:
   split: test

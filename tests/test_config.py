@@ -9,7 +9,14 @@ def test_experiment_inherits_defaults():
     assert cfg["run_name"] == "unet_efficientnet_b2"
     assert cfg["model"] == {"arch": "Unet", "encoder": "efficientnet-b2", "encoder_weights": "imagenet"}
     assert cfg["training"]["lr"] == pytest.approx(1e-4)
-    assert (cfg["wandb"]["entity"], cfg["wandb"]["project"]) == ("MLteamproject", "BrainTumor_segmentation")
+    assert cfg["device"] == "auto"
+    assert (cfg["wandb"]["entity"], cfg["wandb"]["project"]) == (None, "BrainTumor_segmentation")
+
+
+def test_experiment_run_name_follows_overrides():
+    # changing the encoder of an experiment must not overwrite the other model's checkpoint
+    cfg = load_config("configs/experiments/unet_resnet34.yaml", ["model.encoder=efficientnet-b2"])
+    assert cfg["run_name"] == "unet_efficientnet_b2"
 
 
 def test_overrides_are_parsed():
@@ -39,7 +46,7 @@ def test_grid_expands_to_32_distinct_runs():
     assert len(runs) == 32
     assert len({r["run_name"] for r in runs}) == 32
     assert runs[0]["run_name"] == "grid_resnet34_batch_size8_lr0.001_SGD"
-    assert all("grid" not in r and r["training"]["epochs"] == 8 for r in runs)
+    assert all("grid" not in r and r["training"]["epochs"] == 8 and not r["calibration"]["enabled"] for r in runs)
     optimizers = {r["training"]["optimizer"].get("label", r["training"]["optimizer"]["name"]) for r in runs}
     assert optimizers == {"SGD", "SGD_Momentum", "RMSprop", "Adam"}
 
