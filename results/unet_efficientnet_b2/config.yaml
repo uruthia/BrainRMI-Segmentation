@@ -1,5 +1,5 @@
 seed: 42
-device: mps
+device: auto
 run_name: unet_efficientnet_b2
 paths:
   data_root: data/raw/kaggle_3m
@@ -12,7 +12,9 @@ data:
     val: val.csv
     test: test.csv
   limit: null
-  img_size: 128
+  img_size: 256
+  normalize: true
+  cache: true
   num_workers: 2
   augment:
     rotate:
@@ -35,6 +37,9 @@ training:
   optimizer:
     name: Adam
     params: {}
+  monitor:
+    metric: dice
+    mode: max
   scheduler:
     factor: 0.5
     patience: 3
@@ -44,11 +49,33 @@ training:
   early_stopping:
     patience: 8
     min_delta: 0.0
-  threshold: 0.5
   save_checkpoint: true
+postprocess:
+  threshold: 0.3
+  min_area: 256
+calibration:
+  enabled: true
+  split: val
+  thresholds:
+  - 0.1
+  - 0.2
+  - 0.3
+  - 0.4
+  - 0.5
+  - 0.6
+  - 0.7
+  - 0.8
+  - 0.9
+  min_areas:
+  - 0
+  - 16
+  - 32
+  - 64
+  - 128
+  - 256
 wandb:
   mode: online
-  entity: MLteamproject
+  entity: null
   project: BrainTumor_segmentation
   group: null
   tags:
@@ -56,6 +83,7 @@ wandb:
 evaluation:
   split: test
   n_prediction_samples: 5
+  bootstrap: 1000
 gradcam:
   split: test
   n_samples: 10

@@ -47,7 +47,8 @@ def _git(*args: str) -> str | None:
 def provenance(device: str | torch.device | None = None) -> dict:
     """What produced a result: git commit (and whether the tree had local changes), versions, device."""
     commit = _git("rev-parse", "HEAD")
-    status = _git("status", "--porcelain", "--untracked-files=no")
+    # results/ is excluded: runs write their own outputs there
+    status = _git("status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude)results")
     return {
         "git_commit": commit,
         "git_dirty": bool(status) if status is not None else None,

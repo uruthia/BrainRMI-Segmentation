@@ -10,10 +10,10 @@ import urllib.request
 from brain_mri_seg.config import resolve_path
 
 RELEASE_URL = "https://github.com/uruthia/BrainRMI-Segmentation/releases/download/v1.0"
-# sha256 of every released file, filled in when the release is made
+# sha256 of every released file
 WEIGHTS = {
-    "unet_resnet34.pth": None,
-    "unet_efficientnet_b2.pth": None,
+    "unet_resnet34.pth": "c2e80d27f3ec1cc2eb523c2d9a7e559cf384e805781065de24a5b69696ebb4b5",
+    "unet_efficientnet_b2.pth": "9452310bfa14c30d4efe519b14996003a1f5514d945c6667e1bbc849de124a57",
 }
 
 

@@ -280,7 +280,7 @@ def plot_history(history: pd.DataFrame, metric: str = "dice", mode: str = "max")
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.yaxis.grid(True)
         ax.set_axisbelow(True)
-    axes[0].legend(loc="upper right")
+    axes[0].legend(loc="center right")  # the top of the panel holds the best-epoch label
     axes[0].annotate(f"best epoch {best}", xy=(best, 1), xycoords=("data", "axes fraction"),
                      xytext=(4, -4), textcoords="offset points", va="top", fontsize=8, color=INK_MUTED)
     fig.tight_layout()

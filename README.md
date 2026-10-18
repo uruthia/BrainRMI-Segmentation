@@ -1,162 +1,103 @@
 # 🧠 Brain MRI Tumor Segmentation
 
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-ee4c2c.svg)](https://pytorch.org/)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.14-ee4c2c.svg)](https://pytorch.org/)
 
-U-Net models with ImageNet-pretrained encoders (ResNet34, EfficientNet-B2) that segment lower-grade gliomas in brain MRI slices, plus Grad-CAM to see where the models look.
-This started as a group course project; this repository is its cleaned-up version.
+U-Net models with ImageNet-pretrained encoders (ResNet34, EfficientNet-B2) that segment lower-grade gliomas in brain MRI slices, with Grad-CAM to show where the models look.
 
 <img width="761" height="256" alt="Project overview" src="https://github.com/user-attachments/assets/3d51314d-5264-48c5-becf-62ff78e9da00" />
 
-## Contents
+## Results
 
-- [Overview](#overview)
-- [Repository layout](#repository-layout)
-- [Setup](#setup)
-- [Data](#data)
-- [Weights & Biases](#weights--biases)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [Results](#results)
-- [Acknowledgements](#acknowledgements)
+Test split: 17 patients, 523 slices, never used for training or for any choice. 95% intervals come from a patient-level bootstrap (1000 resamples).
 
-## Overview
+| Model | Dice | IoU | Tumor-slice Dice | Detection accuracy | Empty slices with false positives |
+|---|---|---|---|---|---|
+| U-Net ResNet34 | 0.887 (0.862–0.906) | 0.797 (0.758–0.828) | 0.785 (0.720–0.831) | 96.6% (95.0%–98.1%) | 0.9% (0.0%–1.9%) |
+| U-Net EfficientNet-B2 | 0.901 (0.865–0.917) | 0.819 (0.762–0.847) | 0.769 (0.675–0.833) | 95.4% (93.0%–97.7%) | 1.1% (0.0%–2.7%) |
 
-- **Task**: binary segmentation (tumor / background) of 2-D MRI slices, resized to 128 × 128.
-- **Data**: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation), 110 patients and 3929 slices, with a **patient-level** train / val / test split (no patient in two splits).
-- **Models**: U-Net from [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch) with a ResNet34 or EfficientNet-B2 encoder.
-- **Training**:
-  - loss: BCE + Dice;
-  - Adam with ReduceLROnPlateau and early stopping;
-  - the checkpoint with the best validation loss is kept;
-  - a grid search covers optimizers, learning rates and batch sizes;
-  - light augmentation: rotation, shift/scale, horizontal flip, brightness/contrast.
-- **Metrics**: Dice, IoU and pixel accuracy (from the pixel counts of the whole split), plus slice-level tumor detection accuracy.
-- **Interpretability**: Grad-CAM and Grad-CAM + ABS (absolute gradients), on any encoder or decoder layer.
-- **Tracking**: Weights & Biases.
+- **Dice**, **IoU**: from the pixel counts of the whole split, so large tumors weigh more.
+- **Tumor-slice Dice**: mean Dice of the slices that contain tumor, so every slice weighs the same.
+- **Detection accuracy**: share of slices where "tumor predicted" matches "tumor in the mask".
+- Post-processing (threshold, minimum area) chosen on the validation split: U-Net ResNet34 p > 0.3, components ≥ 64 px; U-Net EfficientNet-B2 p > 0.3, components ≥ 256 px.
 
-## Repository layout
+Per-patient scores: `results/<model>/per_patient_test.csv`. Full report: `results/<model>/metrics_test.json`.
 
-```
-├── configs/
-│   ├── default.yaml              # every setting, documented
-│   ├── experiments/              # the two final models (inherit default.yaml)
-│   └── grid_search.yaml          # hyper-parameter grid (32 short runs)
-├── data/
-│   ├── README.md                 # download instructions, split description
-│   ├── raw/kaggle_3m/            # the dataset (not tracked)
-│   └── splits/                   # patient-level split CSVs (tracked)
-├── src/brain_mri_seg/            # the package: data, models, loss, metrics, training, Grad-CAM, plots
-├── scripts/                      # train.py, evaluate.py, gradcam.py, grid_search.py
-├── notebooks/                    # 01 data exploration, 02 model evaluation, 03 Grad-CAM
-├── models/                       # checkpoints (not tracked)
-├── results/                      # figures, metrics, training histories (see results/README.md)
-└── tests/                        # pytest suite
-```
-
-## Setup
+## Quick start
 
 ```bash
 git clone https://github.com/uruthia/BrainRMI-Segmentation.git
 cd BrainRMI-Segmentation
-uv venv --python 3.12
-uv pip install -e ".[dev]"
-source .venv/bin/activate
+uv sync --extra dev && source .venv/bin/activate     # exact versions from uv.lock
+kaggle datasets download -d mateuszbuda/lgg-mri-segmentation -p data/raw --unzip
+python scripts/check_data.py
 ```
 
-Without [uv](https://docs.astral.sh/uv/), create a virtual or conda environment with Python ≥ 3.10 and run `pip install -e ".[dev]"`.
-On a CUDA machine, first install the PyTorch build that matches your driver ([instructions](https://pytorch.org/get-started/locally/)), then the package.
-`device: auto` in the config picks CUDA, then Apple Silicon (MPS), then the CPU.
-
-## Data
-
-Download the dataset from Kaggle into `data/raw/`; details are in [data/README.md](data/README.md):
+Then either evaluate the released checkpoints, or reproduce everything:
 
 ```bash
-kaggle datasets download -d mateuszbuda/lgg-mri-segmentation -p data/raw --unzip
+python scripts/download_weights.py
+python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml
+
+scripts/reproduce.sh            # train, calibrate, evaluate and Grad-CAM both models (~1 h on an Apple M-series GPU)
 ```
 
-The split CSVs in `data/splits/` are part of the repository:
+Without [uv](https://docs.astral.sh/uv/): Python 3.12 and `pip install -e ".[dev]"` (versions not pinned). On CUDA, install the matching PyTorch build first. Data details and license: [data/README.md](data/README.md).
 
-| split | patients | slices | tumor slices |
-|---|---|---|---|
-| train (balanced) | 77 | 1988 | 994 |
-| val | 16 | 646 | 206 |
-| test | 17 | 523 | 173 |
+## Method
 
-## Weights & Biases
-
-1. Copy the template and paste your API key (from <https://wandb.ai/authorize>) after `WANDB_API_KEY=`:
-   ```bash
-   cp .env.example .env
-   ```
-   `.env` is ignored by git, so the key never ends up in the repository. Running `wandb login` once works too.
-2. Runs are logged to the entity and project set in `configs/default.yaml`: **MLteamproject / BrainTumor_segmentation**.
-3. Use `--set wandb.mode=offline` to log locally, or `wandb.mode=disabled` to turn logging off. Without a key the code logs offline and prints how to upload the run later (`wandb sync`).
+- **Data**: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation), 110 patients, 3929 slices of 256 × 256 px, split by patient (77 / 16 / 17). The training split is balanced between tumor and non-tumor slices.
+- **Input**: native 256 px, normalised with the ImageNet mean and std of the encoder. Training augmentation: rotation, shift/scale, horizontal flip, brightness/contrast.
+- **Model**: U-Net from [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch), ResNet34 or EfficientNet-B2 encoder.
+- **Loss**: BCE + soft Dice computed over the whole batch, so tumor-free slices still give a signal.
+- **Training**: Adam (lr 1e-4, batch 16), ReduceLROnPlateau and early stopping; the kept epoch has the best validation Dice.
+- **Post-processing**: pixels above a probability threshold, then connected components below a minimum area are removed. Both are chosen on the validation split and stored in the checkpoint.
+- **Grad-CAM**: standard and "+ ABS" (absolute gradients) on any encoder or decoder layer; see [notebooks/03_gradcam.ipynb](notebooks/03_gradcam.ipynb).
 
 ## Usage
 
 ```bash
-# Train the two final models: best checkpoint -> models/<run_name>.pth, curves -> results/<run_name>/
-python scripts/train.py --config configs/experiments/unet_resnet34.yaml
-python scripts/train.py --config configs/experiments/unet_efficientnet_b2.yaml
-
-# Test metrics and prediction figures -> results/<run_name>/
-python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml
-
-# Grad-CAM figures -> results/<run_name>/gradcam*/
-python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml
+python scripts/train.py --config configs/experiments/unet_resnet34.yaml          # -> models/, results/<run>/
+python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml       # test metrics and figures
 python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml --set gradcam.use_abs_gradients=true
-
-# Grid search -> results/grid_search/summary.csv
-python scripts/grid_search.py --config configs/grid_search.yaml --dry-run   # list the 32 runs
-python scripts/grid_search.py --config configs/grid_search.yaml
-
-# Tests
+python scripts/grid_search.py --config configs/grid_search.yaml --dry-run        # hyper-parameter grid
 pytest
 ```
 
-A quick end-to-end check on a few slices: `--set data.limit=64 training.epochs=1 wandb.mode=disabled`.
+- Every setting is in [configs/default.yaml](configs/default.yaml); experiment files only list what changes.
+- Override any value with `--set key=value`, e.g. `--set training.lr=3.0e-4 device=cpu`. Unknown keys are an error.
+- Quick end-to-end check: `--set data.limit=64 training.epochs=1 wandb.mode=disabled`.
+- Notebooks: [01](notebooks/01_data_exploration.ipynb) data, [02](notebooks/02_model_evaluation.ipynb) evaluation, [03](notebooks/03_gradcam.ipynb) Grad-CAM.
 
-Notebooks (`jupyter lab notebooks/`):
-- **01_data_exploration**: splits, class balance, patient demographics, the three MRI sequences.
-- **02_model_evaluation**: test metrics of both models, training curves, predictions, grid-search ranking.
-- **03_gradcam**: how Grad-CAM works, and standard vs ABS vs decoder-layer maps for both models.
+## Weights & Biases
 
-## Configuration
+Runs log to W&B project `BrainTumor_segmentation` under your default entity. Put `WANDB_API_KEY=...` in a `.env` file at the repository root (ignored by git) or run `wandb login`. Without a key, runs are logged offline (`wandb sync` uploads them later); `--set wandb.mode=disabled` turns logging off.
 
-- All settings are in YAML under `configs/`. [`default.yaml`](configs/default.yaml) lists and documents every option. Experiment files start with `base: ../default.yaml` and only contain what changes.
-- Any value can be overridden on the command line, e.g. `--set training.lr=3.0e-4 model.encoder=efficientnet-b2`. Unknown keys raise an error, which catches typos.
-- Paths are relative to the repository root, so nothing depends on where the repo lives. To use a dataset stored elsewhere, set `paths.data_root`.
-- Each run saves its full config next to its results (`results/<run_name>/config.yaml`) and inside its checkpoint.
+## Reproducibility
 
-## Results
+- `uv.lock` pins every package; `data/splits/` holds the reference split, checked by `scripts/check_data.py`.
+- Seeds are fixed. GPU kernels (CUDA, MPS) are not fully deterministic, so a retrained model can differ by about ±0.01 Dice.
+- Every checkpoint and report records the git commit, library versions and device (`provenance`).
+- The grid search (`configs/grid_search.yaml`) dates from the course project and was not re-run with the current method.
 
-### Patient-level split (this code)
+## Repository layout
 
-_To be filled in after retraining both models; the numbers come from `results/<run_name>/metrics_test.json`._
+```
+configs/              default.yaml, experiments/ (the two models), grid_search.yaml
+data/                 README (download, license), splits/ (tracked), raw/ (dataset, not tracked)
+models/               checkpoints (not tracked), README
+notebooks/            01 data, 02 evaluation, 03 Grad-CAM
+results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM
+scripts/              train, evaluate, gradcam, grid_search, check_data, download_weights, reproduce.sh
+src/brain_mri_seg/    the package
+tests/                pytest suite
+```
 
-| Model | Test Dice | Test IoU | Detection accuracy |
-|---|---|---|---|
-| U-Net ResNet34 | – | – | – |
-| U-Net EfficientNet-B2 | – | – | – |
+## Legacy results
 
-### Legacy results (original course project)
-
-Kept for reference only. The original notebooks split the **slices** at random, so slices of the same patient were in both the training and the evaluation sets. That makes these scores optimistic. They were also averaged per batch, so they are not comparable with the table above.
-
-| Model | Epoch | Val Dice | Val IoU | Val Accuracy | Train Dice | Train IoU (BG) | Training Time |
-|-------|-------|----------|---------|--------------|------------|----------------|---------------|
-| EfficientNet-B2 | 35 | 0.8885 | 0.8044 | 0.9980 | 0.7037 | 0.7179 | 14m 9s |
-| ResNet34 | 35 | 0.8838 | 0.7967 | 0.9979 | 0.6989 | 0.7190 | 12m 54s |
-
-<img width="947" height="223" alt="Legacy training results" src="https://github.com/user-attachments/assets/e237f7cc-c51f-4730-8ae4-76f172fc3b34" />
-
-Legacy grid search on W&B:
-
-<img width="945" height="442" alt="Legacy grid search" src="https://github.com/user-attachments/assets/0b2a94ad-2a24-4049-bfeb-05aa2d7cea34" />
+The original course project split slices at random, so slices of the same patient were in both training and evaluation, and it averaged metrics per batch. Its scores (val Dice 0.889 for EfficientNet-B2, 0.884 for ResNet34) are therefore optimistic and not comparable with the table above.
 
 ## Acknowledgements
 
-- Dataset: M. Buda, A. Saha, M. A. Mazurowski, "Association of genomic subtypes of lower-grade gliomas with shape features automatically extracted by a deep learning algorithm", *Computers in Biology and Medicine* 109 (2019). The images come from The Cancer Imaging Archive (TCGA-LGG collection).
-- Original group project: [MarchettoFrancesco/BrainTumorSegmentation](https://github.com/MarchettoFrancesco/BrainTumorSegmentation).
+- Dataset: M. Buda, A. Saha, M. A. Mazurowski, *Computers in Biology and Medicine* 109 (2019), from the TCGA-LGG collection of The Cancer Imaging Archive. License CC BY-NC-SA 4.0, see [data/README.md](data/README.md).
+- Started as a group course project: [MarchettoFrancesco/BrainTumorSegmentation](https://github.com/MarchettoFrancesco/BrainTumorSegmentation).
