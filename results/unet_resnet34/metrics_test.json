@@ -1,0 +1,10 @@
+{
+  "checkpoint": "/Users/maria.zuliani/Projects/brainMRI/BrainRMI-Segmentation/models/unet_resnet34.pth",
+  "split": "test",
+  "slices": 523,
+  "loss": 0.7550325984024865,
+  "dice": 0.8664794431769683,
+  "iou": 0.764414406039083,
+  "pixel_acc": 0.9970426541213552,
+  "detection_acc": 0.8489483747609943
+}

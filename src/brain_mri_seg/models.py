@@ -1,0 +1,86 @@
+"""Model construction, checkpoints and the default Grad-CAM layer."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import segmentation_models_pytorch as smp
+import torch
+from torch import nn
+
+from .config import resolve_path
+
+
+def build_model(cfg: dict, pretrained: bool = True) -> nn.Module:
+    """U-Net (or any smp architecture) with one output channel of raw logits."""
+    m = cfg["model"]
+    return smp.create_model(
+        arch=m["arch"],
+        encoder_name=m["encoder"],
+        encoder_weights=m["encoder_weights"] if pretrained else None,
+        in_channels=3,
+        classes=1,
+        activation=None,
+    )
+
+
+def checkpoint_path(cfg: dict) -> Path:
+    return resolve_path(cfg["paths"]["models_dir"]) / f"{cfg['run_name']}.pth"
+
+
+def save_checkpoint(path: str | Path, model: nn.Module, cfg: dict, epoch: int, metrics: dict) -> None:
+    """Weights plus the config that produced them (plain types only, as torch.load expects)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    torch.save(
+        {
+            "state_dict": model.state_dict(),
+            "config": cfg,
+            "epoch": int(epoch),
+            "metrics": {k: float(v) for k, v in metrics.items()},
+            "smp_version": smp.__version__,
+        },
+        path,
+    )
+
+
+def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | torch.device = "cpu"):
+    """Load a model for inference. Returns (model in eval mode, config).
+
+    Accepts checkpoints written by save_checkpoint and the raw state_dicts saved by the
+    original notebooks; the latter carry no config, so `cfg` must describe the model.
+    The architecture always comes from the checkpoint when it has one; other settings
+    (paths, data, ...) come from `cfg` if given.
+    """
+    ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    if "state_dict" in ckpt:
+        state_dict, saved = ckpt["state_dict"], ckpt["config"]
+        cfg = saved if cfg is None else {**cfg, "model": saved["model"]}
+    elif cfg is None:
+        raise ValueError(f"{path} holds only weights (original notebooks): pass the matching config too.")
+    else:
+        state_dict = ckpt
+    model = build_model(cfg, pretrained=False)  # the checkpoint replaces the weights: nothing to download
+    model.load_state_dict(state_dict)
+    return model.to(device).eval(), cfg
+
+
+@torch.no_grad()
+def predict_proba(model: nn.Module, image: torch.Tensor) -> np.ndarray:
+    """Tumor probability map (H, W) for one (3, H, W) image tensor."""
+    device = next(model.parameters()).device
+    logits = model(image.unsqueeze(0).to(device))
+    return torch.sigmoid(logits)[0, 0].cpu().numpy()
+
+
+def get_target_layer(model: nn.Module, spec: str = "auto") -> nn.Module:
+    """Layer whose activations Grad-CAM explains: the last encoder block, or any module path."""
+    if spec != "auto":
+        return model.get_submodule(spec)
+    encoder = model.encoder
+    if hasattr(encoder, "layer4"):  # ResNet encoders
+        return encoder.layer4[-1]
+    if hasattr(encoder, "_blocks"):  # EfficientNet encoders
+        return encoder._blocks[-1]
+    raise ValueError(f"No default Grad-CAM layer for {type(encoder).__name__}: set gradcam.target_layer.")

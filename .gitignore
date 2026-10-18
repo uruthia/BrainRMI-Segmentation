@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Secrets (W&B API key lives here, see .env.example)
+.env
+
+# Dataset (download instructions in data/README.md)
+data/raw/
+
+# Model checkpoints (too large for git, see models/README.md)
+models/*
+!models/README.md
+*.pth
+*.pt
+*.ckpt
+
+# Experiment tracking (local W&B run folders)
+wandb/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
