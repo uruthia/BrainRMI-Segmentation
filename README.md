@@ -33,12 +33,9 @@ kaggle datasets download -d mateuszbuda/lgg-mri-segmentation -p data/raw --unzip
 python scripts/check_data.py
 ```
 
-Then either evaluate the released checkpoints, or reproduce everything:
+Then reproduce everything (checkpoints are not distributed):
 
 ```bash
-python scripts/download_weights.py
-python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml
-
 scripts/reproduce.sh            # train, calibrate, evaluate and Grad-CAM both models (~1 h on an Apple M-series GPU)
 ```
 
@@ -88,7 +85,7 @@ data/                 README (download, license), splits/ (tracked), raw/ (datas
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
 results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM
-scripts/              train, evaluate, gradcam, grid_search, check_data, download_weights, reproduce.sh
+scripts/              train, evaluate, gradcam, grid_search, check_data, reproduce.sh
 src/brain_mri_seg/    the package
 tests/                pytest suite
 ```
