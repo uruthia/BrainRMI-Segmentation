@@ -1,12 +1,12 @@
 # Optuna hyper-parameter search: TPE sampler + median pruner, objective = best validation Dice.
 # The test split is never touched. This file is laid over the experiment of one model (--experiment,
-# default U-Net ResNet34), which fixes the model, its input and its recipe. Trials are short (see `training`);
-# the best values are then trained for the full length with configs/experiments/<run_name>_tuned.yaml.
-# Same space and budget for every model, so the tuned models stay comparable.
+# default U-Net ResNet34), which fixes the model, its input and its recipe; the trials only change what is
+# listed here: they are short and clip gradients (grad_clip 1.0, for every model, so short noisy trials stay
+# stable; the tuned config keeps that value). The best values are then trained for the full length with
+# configs/experiments/<run_name>_tuned.yaml. Same space and budget for every model, so the tuned models stay comparable.
 #   python scripts/optuna_search.py --config configs/optuna_search.yaml --n-trials 2 --set data.limit=64 training.epochs=2   # smoke test
 #   python scripts/optuna_search.py --config configs/optuna_search.yaml --experiment configs/experiments/transunet_r50_vit_b16.yaml
 # Resumable: the study lives in results/optuna/<run_name>/study.db, a second run only adds the missing trials.
-base: default.yaml
 
 paths:
   results_dir: null                 # null = results/optuna/<run_name>: trial folders, study.db, trials.csv, history.png

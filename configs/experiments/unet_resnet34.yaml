@@ -1,8 +1,5 @@
-# Final U-Net with a ResNet34 encoder (training recipe in default.yaml).
+# Final U-Net with a ResNet34 encoder: the defaults (training recipe in default.yaml).
 base: ../default.yaml
-
-model:
-  encoder: resnet34
 
 wandb:
   tags: [final]

@@ -7,14 +7,24 @@ import numpy as np
 import pandas as pd
 import torch
 
+COUNTS = ["tp", "fp", "fn", "tn"]  # pixel counts per slice, the columns of every per-slice table
+METRICS = ("dice", "iou", "pixel_acc", "detection_acc", "tumor_dice", "empty_fp_rate")
+
+
+def components(mask: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Connected components (8-connectivity) of a 2-D boolean mask: the label image and the area of
+    every label (label 0 is the background)."""
+    _, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    return labels, stats[:, cv2.CC_STAT_AREA]
+
 
 def remove_small_components(mask: np.ndarray, min_area: int) -> np.ndarray:
-    """Drop the connected components (8-connectivity) of a 2-D boolean mask smaller than `min_area` pixels."""
+    """Drop the connected components of a 2-D boolean mask smaller than `min_area` pixels."""
     if min_area <= 0 or not mask.any():
         return mask
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
-    keep = stats[:, cv2.CC_STAT_AREA] >= min_area
-    keep[0] = False  # label 0 is the background
+    labels, areas = components(mask)
+    keep = areas >= min_area
+    keep[0] = False  # the background
     return keep[labels]
 
 
@@ -60,13 +70,15 @@ class SegmentationMeter:
     def per_slice(self) -> pd.DataFrame:
         """One row per slice, in the order they were seen: tp, fp, fn, tn."""
         counts = torch.cat(self._counts).cpu().numpy() if self._counts else np.zeros((0, 4), dtype=np.int64)
-        return pd.DataFrame(counts, columns=["tp", "fp", "fn", "tn"])
+        return pd.DataFrame(counts, columns=COUNTS)
 
     def compute(self) -> dict[str, float]:
         return compute_metrics(self.per_slice())
 
 
-def _dice(tp, fp, fn):
+def dice_from_counts(tp, fp, fn):
+    """Dice of every entry of the count arrays; 1 where there is nothing to find and nothing predicted."""
+    tp, fp, fn = (np.asarray(x, dtype=np.float64) for x in (tp, fp, fn))
     errors = tp + fp + fn
     return np.where(errors > 0, 2 * tp / np.maximum(2 * tp + fp + fn, 1), 1.0)
 
@@ -74,8 +86,8 @@ def _dice(tp, fp, fn):
 def compute_metrics(counts: pd.DataFrame) -> dict[str, float]:
     """Metrics of `SegmentationMeter` from a per-slice table with columns tp, fp, fn, tn."""
     if counts.empty:
-        return {k: float("nan") for k in ("dice", "iou", "pixel_acc", "detection_acc", "tumor_dice", "empty_fp_rate")}
-    tp, fp, fn, tn = (counts[c].to_numpy(dtype=np.float64) for c in ("tp", "fp", "fn", "tn"))
+        return {k: float("nan") for k in METRICS}
+    tp, fp, fn, tn = (counts[c].to_numpy(dtype=np.float64) for c in COUNTS)
     TP, FP, FN, TN = tp.sum(), fp.sum(), fn.sum(), tn.sum()
     errors = TP + FP + FN
     has_tumor, predicted = (tp + fn) > 0, (tp + fp) > 0
@@ -84,7 +96,7 @@ def compute_metrics(counts: pd.DataFrame) -> dict[str, float]:
         "iou": float(TP / errors) if errors else 1.0,
         "pixel_acc": float((TP + TN) / (errors + TN)),
         "detection_acc": float((has_tumor == predicted).mean()),
-        "tumor_dice": float(_dice(tp, fp, fn)[has_tumor].mean()) if has_tumor.any() else float("nan"),
+        "tumor_dice": float(dice_from_counts(tp, fp, fn)[has_tumor].mean()) if has_tumor.any() else float("nan"),
         "empty_fp_rate": float(predicted[~has_tumor].mean()) if (~has_tumor).any() else float("nan"),
     }
 
@@ -93,8 +105,15 @@ def per_patient(counts: pd.DataFrame, patients) -> pd.DataFrame:
     """Dice of every patient (from their summed pixel counts), with their number of slices."""
     df = counts.assign(patient=list(patients), slices=1, tumor_slices=(counts["tp"] + counts["fn"]) > 0)
     table = df.groupby("patient")[["slices", "tumor_slices", "tp", "fp", "fn"]].sum()
-    table["dice"] = _dice(table["tp"].to_numpy(float), table["fp"].to_numpy(float), table["fn"].to_numpy(float))
+    table["dice"] = dice_from_counts(table["tp"], table["fp"], table["fn"])
     return table.reset_index()
+
+
+def percentile_interval(samples, level: float = 0.95) -> tuple[float, float]:
+    """Central `level` interval of bootstrap samples (NaN samples are ignored)."""
+    tail = (1 - level) / 2
+    samples = pd.Series(np.asarray(samples, dtype=float))
+    return float(samples.quantile(tail)), float(samples.quantile(1 - tail))
 
 
 def _patient_groups(counts: pd.DataFrame, patients) -> list[np.ndarray]:
@@ -117,8 +136,7 @@ def bootstrap_ci(counts: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
         picked = rng.integers(len(groups), size=len(groups))
         samples.append(compute_metrics(counts.iloc[np.concatenate([groups[i] for i in picked])]))
     samples = pd.DataFrame(samples)
-    tail = (1 - level) / 2
-    return {k: [float(samples[k].quantile(tail)), float(samples[k].quantile(1 - tail))] for k in samples}
+    return {k: list(percentile_interval(samples[k], level)) for k in samples}
 
 
 def paired_bootstrap(counts_a: pd.DataFrame, counts_b: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
@@ -140,7 +158,5 @@ def paired_bootstrap(counts_a: pd.DataFrame, counts_b: pd.DataFrame, patients, n
         rows = np.concatenate([groups[i] for i in rng.integers(len(groups), size=len(groups))])
         samples.append(pd.Series(compute_metrics(counts_b.iloc[rows])) - pd.Series(compute_metrics(counts_a.iloc[rows])))
     samples = pd.DataFrame(samples)
-    tail = (1 - level) / 2
-    return {k: {"diff": float(observed[k]),
-                "ci95": [float(samples[k].quantile(tail)), float(samples[k].quantile(1 - tail))]}
+    return {k: {"diff": float(observed[k]), "ci95": list(percentile_interval(samples[k], level))}
             for k in observed.index}

@@ -3,7 +3,7 @@ import pandas as pd
 import pytest
 
 from brain_mri_seg.stats import (bootstrap_mean_ci, compare_pairs, friedman, holm, paired_test, patient_scores,
-                                 sign_flip_test)
+                                 score_table, sign_flip_test, write_report)
 
 
 def test_holm_known_values():
@@ -40,7 +40,7 @@ def test_bootstrap_interval_contains_the_mean():
     assert lo <= diff.mean() <= hi
 
 
-def _counts():
+def _two_patients():
     # patient A: one tumor slice predicted perfectly + one empty slice with a false positive
     # patient B: one tumor slice with half of it missed
     return pd.DataFrame({
@@ -50,13 +50,13 @@ def _counts():
 
 
 def test_patient_scores():
-    dice = patient_scores(_counts(), "dice")
+    dice = patient_scores(_two_patients(), "dice")
     assert dice["A"] == pytest.approx(2 * 10 / (2 * 10 + 4))
     assert dice["B"] == pytest.approx(2 * 5 / (2 * 5 + 5))
-    tumor = patient_scores(_counts(), "tumor_dice")  # the empty slice of A does not count
+    tumor = patient_scores(_two_patients(), "tumor_dice")  # the empty slice of A does not count
     assert tumor["A"] == pytest.approx(1.0) and tumor["B"] == pytest.approx(2 / 3)
     with pytest.raises(ValueError):
-        patient_scores(_counts(), "iou")
+        patient_scores(_two_patients(), "iou")
 
 
 def test_compare_pairs_and_friedman():
@@ -68,3 +68,27 @@ def test_compare_pairs_and_friedman():
     assert table.loc[0, "p_permutation_holm"] < 0.05 < table.loc[1, "p_permutation_holm"]
     assert (table["p_wilcoxon_holm"] >= table["p_wilcoxon"]).all()
     assert friedman(scores)["p"] < 0.05
+
+
+def _write_run(results_dir, run, tp):
+    """A run with three slices of patients A, A, B and the given true positives (out of 10 tumor pixels)."""
+    counts = pd.DataFrame({"patient": ["A", "A", "B"], "slice_num": [1, 2, 1], "tp": tp,
+                           "fp": [0, 0, 0], "fn": [10 - t for t in tp], "tn": [90, 90, 90]})
+    (results_dir / run).mkdir()
+    counts.to_csv(results_dir / run / "per_slice_test.csv", index=False)
+
+
+def test_friedman_needs_three_runs_and_the_report_still_works(tmp_path):
+    _write_run(tmp_path, "base", [5, 6, 7])
+    _write_run(tmp_path, "other", [8, 9, 9])
+    assert friedman(score_table(tmp_path, ["base", "other"])) is None
+    text = write_report(tmp_path, "base", ["other"])
+    assert "needs at least 3 runs" in text and (tmp_path / "stat_tests.csv").is_file()
+
+
+def test_runs_on_different_slices_are_rejected(tmp_path):
+    _write_run(tmp_path, "base", [5, 6, 7])
+    (tmp_path / "short").mkdir()
+    pd.read_csv(tmp_path / "base" / "per_slice_test.csv").iloc[:2].to_csv(tmp_path / "short" / "per_slice_test.csv")
+    with pytest.raises(ValueError, match="same test slices"):
+        score_table(tmp_path, ["base", "short"])

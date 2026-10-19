@@ -1,9 +1,8 @@
-"""YAML configs with `base:` inheritance, command-line overrides and grid expansion."""
+"""YAML configs with `base:` inheritance, key checks against configs/default.yaml, and command-line overrides."""
 
 from __future__ import annotations
 
 import copy
-import itertools
 import re
 from pathlib import Path
 from typing import Any, Iterable
@@ -11,6 +10,8 @@ from typing import Any, Iterable
 import yaml
 
 _SCIENTIFIC = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)[eE][-+]?\d+")
+DEFAULT_CONFIG = "configs/default.yaml"
+_FREE_KEYS = ("training.optimizer.params",)  # keyword arguments of the optimizer: any name is valid
 
 
 def project_root() -> Path:
@@ -88,45 +89,43 @@ def apply_overrides(cfg: dict, overrides: Iterable[str]) -> dict:
     return cfg
 
 
-def _read_with_bases(path: Path) -> dict:
+def check_keys(cfg: dict, reference: dict, where: str = "", source: str = "config") -> None:
+    """Raise KeyError for a key of `cfg` that `reference` (the defaults) does not have, so a typo in a
+    YAML file fails instead of being ignored. A key whose default is not a dict may hold any value."""
+    for key, value in cfg.items():
+        dotted = f"{where}{key}"
+        if key not in reference:
+            raise KeyError(f"Unknown config key '{dotted}' in {source}")
+        if isinstance(value, dict) and isinstance(reference[key], dict) and dotted not in _FREE_KEYS:
+            check_keys(value, reference[key], f"{dotted}.", source)
+
+
+def _read_with_bases(path: Path, seen: tuple[Path, ...] = ()) -> dict:
+    if path in seen:
+        raise ValueError(f"Circular `base:` chain: {' -> '.join(str(p) for p in (*seen, path))}")
     with open(path) as f:
         cfg = yaml.safe_load(f) or {}
     base = cfg.pop("base", None)
     if base is None:
         return cfg
-    return deep_merge(_read_with_bases((path.parent / base).resolve()), cfg)
+    return deep_merge(_read_with_bases((path.parent / base).resolve(), (*seen, path)), cfg)
 
 
 def load_config(path: str | Path, overrides: Iterable[str] = ()) -> dict:
-    """Read a YAML config (following its `base:` chain) and apply command-line overrides."""
+    """Read a YAML config (following its `base:` chain), check its keys against configs/default.yaml
+    and apply command-line overrides."""
     path = Path(path)
     if not path.is_file():
         path = resolve_path(path)
-    return apply_overrides(_read_with_bases(path), overrides)
+    cfg = _read_with_bases(path.resolve())
+    check_keys(cfg, default_config(), source=str(path))
+    return apply_overrides(cfg, overrides)
 
 
-def describe_value(value: Any) -> str:
-    """Short text for a grid value, used in run names and summary tables."""
-    if isinstance(value, dict):
-        return str(value.get("label") or value.get("name"))
-    return str(value).replace("-", "_")
-
-
-def expand_grid(cfg: dict) -> list[dict]:
-    """One config per combination of the values in cfg["grid"] (dotted key -> list of values)."""
-    grid = cfg.get("grid") or {}
-    runs = []
-    for values in itertools.product(*grid.values()):
-        run = copy.deepcopy(cfg)
-        run.pop("grid", None)
-        parts = [cfg["run_name"]]
-        for key, value in zip(grid, values):
-            set_by_path(run, key, value)
-            short = describe_value(value)
-            parts.append(short if isinstance(value, (str, dict)) else f"{key.split('.')[-1]}{short}")
-        run["run_name"] = "_".join(parts)
-        runs.append(run)
-    return runs
+def default_config() -> dict:
+    """configs/default.yaml, the reference for every key."""
+    with open(resolve_path(DEFAULT_CONFIG)) as f:
+        return yaml.safe_load(f)
 
 
 def save_config(cfg: dict, path: str | Path) -> None:

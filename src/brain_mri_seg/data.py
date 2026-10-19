@@ -45,20 +45,6 @@ def load_split(cfg: dict, split: str) -> pd.DataFrame:
     return df
 
 
-def discover_slices(root: str | Path) -> pd.DataFrame:
-    """Every image/mask pair in the dataset folder, with the patient id and whether the mask has tumor."""
-    rows = []
-    for mask_path in sorted(Path(root).glob("*/*_mask.tif")):
-        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        rows.append({
-            "patient": mask_path.parent.name,
-            "image_path": str(mask_path.with_name(mask_path.name.replace("_mask.tif", ".tif"))),
-            "mask_path": str(mask_path),
-            "has_tumor": bool(mask.max() > 0),
-        })
-    return pd.DataFrame(rows)
-
-
 def select_samples(df: pd.DataFrame, n: int, seed: int = 0, tumor_only: bool = True) -> list[int]:
     """Row indices of `n` random slices, by default only slices whose mask contains tumor."""
     candidates = df.index[df["diagnosis"] == 1] if tumor_only else df.index

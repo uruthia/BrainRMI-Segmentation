@@ -3,4 +3,3 @@ base: ../default.yaml
 
 model:
   arch: UnetPlusPlus
-  encoder: resnet34

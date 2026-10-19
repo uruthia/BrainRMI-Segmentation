@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 common=(paths.results_dir=results/benchmark evaluation.n_prediction_samples=0 wandb.mode=disabled "$@")
 
-# reference models: per-slice counts for the paired comparison (same checkpoints, same numbers)
+# reference models (scripts/reproduce.sh): per-slice counts for the paired comparison (same checkpoints, same numbers)
 for experiment in unet_resnet34 unet_efficientnet_b2; do
     python scripts/evaluate.py --config "configs/experiments/${experiment}.yaml" --set "${common[@]}"
 done
@@ -20,17 +20,15 @@ python scripts/ensemble.py --checkpoints models/unet_resnet34.pth models/unet_ef
     --name ensemble_r34_b2_tta --set "${common[@]}"
 
 # new trainings
-for experiment in unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny \
-    attention_unet_resnet34 transunet_r50_vit_b16 unetr_vit_b16; do
+trained=(unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny attention_unet_resnet34 transunet_r50_vit_b16
+         unetr_vit_b16)
+for experiment in "${trained[@]}"; do
     config="configs/experiments/${experiment}.yaml"
     python scripts/train.py --config "$config" --set "${common[@]}"
     python scripts/evaluate.py --config "$config" --set "${common[@]}"
 done
 
-python scripts/compare.py --baseline unet_resnet34 --set "${common[@]}" --runs \
-    unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny \
-    attention_unet_resnet34 transunet_r50_vit_b16 unetr_vit_b16
-
-python scripts/stat_tests.py --baseline unet_resnet34 --all-pairs --set "${common[@]}" --runs \
-    unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny \
-    attention_unet_resnet34 transunet_r50_vit_b16 unetr_vit_b16
+# every run against the baseline
+runs=(unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta "${trained[@]}")
+python scripts/compare.py --baseline unet_resnet34 --set "${common[@]}" --runs "${runs[@]}"
+python scripts/stat_tests.py --baseline unet_resnet34 --all-pairs --set "${common[@]}" --runs "${runs[@]}"

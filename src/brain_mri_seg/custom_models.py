@@ -1,7 +1,7 @@
 """Architectures that segmentation_models_pytorch does not offer: Attention U-Net, TransUNet and UNETR (2D).
 
 All three map (B, C, H, W) images to (B, classes, H, W) raw logits, like the smp models.
-The two transformer models expose `bottleneck`, the default Grad-CAM layer (see models.get_target_layer).
+The two transformer models expose `bottleneck`, the default Grad-CAM layer (see gradcam.get_target_layer).
 """
 
 from __future__ import annotations

@@ -1,6 +1,7 @@
 # Default settings shared by every experiment (the recipe of the final models).
 #
-# - Experiment files start with `base: ../default.yaml` and only list what changes.
+# - Experiment files start with `base: ../default.yaml` (or a shared recipe such as _vit.yaml) and only list
+#   what changes. A key that is not in this file is an error, in a YAML file or on the command line.
 # - Any value can be overridden from the command line, e.g.
 #     python scripts/train.py --config configs/experiments/unet_resnet34.yaml --set training.lr=3.0e-4 data.limit=64
 # - Paths are relative to the repository root (absolute paths also work).

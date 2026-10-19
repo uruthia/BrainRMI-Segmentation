@@ -5,27 +5,15 @@
     python scripts/gradcam.py --checkpoint models/unet_resnet34.pth --set gradcam.target_layer=decoder.blocks.1
 """
 
-import argparse
-
-import matplotlib
-
-matplotlib.use("Agg")
-
-from brain_mri_seg.config import load_config  # noqa: E402
-from brain_mri_seg.gradcam import run_gradcam  # noqa: E402
+from brain_mri_seg.cli import add_checkpoint, config_or_checkpoint, make_parser
+from brain_mri_seg.gradcam import run_gradcam
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", help="experiment YAML file")
-    parser.add_argument("--checkpoint", help="default: models/<run_name>.pth of --config")
-    parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="override config values")
+    parser = make_parser(__doc__)
+    add_checkpoint(parser)
     args = parser.parse_args()
-    if not (args.config or args.checkpoint):
-        parser.error("pass --config, --checkpoint or both")
-
-    cfg = load_config(args.config, args.set) if args.config else None
-    saved = run_gradcam(args.checkpoint, cfg, args.set)
+    saved = run_gradcam(args.checkpoint, config_or_checkpoint(parser, args), args.set)
     print(f"{len(saved)} figures in {saved[0].parent if saved else '-'}")
 
 

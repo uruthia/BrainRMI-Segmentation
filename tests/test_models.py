@@ -2,10 +2,10 @@ import pytest
 import torch
 
 from brain_mri_seg.data import normalization
-from brain_mri_seg.gradcam import GradCAM
-from brain_mri_seg.models import build_model, get_target_layer, load_checkpoint, save_checkpoint
+from brain_mri_seg.gradcam import GradCAM, get_target_layer
+from brain_mri_seg.models import build_model, load_checkpoint, load_for_inference, save_checkpoint
 
-ARCHS = ["AttentionUnet", "TransUNet", "UNETR"]
+ARCHS = ["Unet", "AttentionUnet", "TransUNet", "UNETR"]
 
 
 @pytest.fixture
@@ -50,3 +50,12 @@ def test_vit_models_use_the_timm_normalisation(arch_cfg):
     arch_cfg["model"]["encoder_weights"] = "imagenet"
     arch_cfg["data"]["context_slices"] = 1
     assert normalization(arch_cfg) == ((0.5,) * 9, (0.5,) * 9)
+
+
+def test_inference_rejects_overrides_of_what_the_checkpoint_fixes(cfg, tmp_path):
+    save_checkpoint(tmp_path / "m.pth", build_model(cfg, pretrained=False), cfg, epoch=1, metrics={})
+    _, loaded_cfg, device = load_for_inference(tmp_path / "m.pth", overrides=["evaluation.bootstrap=5"])
+    assert loaded_cfg["evaluation"]["bootstrap"] == 5 and str(device) == "cpu"
+    for override in ("data.context_slices=1", "data.img_size=128", "model.encoder=efficientnet-b2"):
+        with pytest.raises(ValueError, match="checkpoint fixes"):
+            load_for_inference(tmp_path / "m.pth", overrides=[override])

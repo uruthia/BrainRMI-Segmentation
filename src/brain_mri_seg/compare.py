@@ -7,32 +7,22 @@ from pathlib import Path
 
 import pandas as pd
 
-from .metrics import compute_metrics, paired_bootstrap
+from .metrics import COUNTS, compute_metrics, paired_bootstrap
+from .results import load_paired_counts
 
-METRICS = ["dice", "iou", "tumor_dice", "detection_acc", "empty_fp_rate"]
-_KEYS = ["patient", "slice_num"]
-_COUNTS = ["tp", "fp", "fn", "tn"]
-
-
-def load_counts(results_dir: str | Path, run: str, split: str = "test") -> pd.DataFrame:
-    """Per-slice pixel counts that run_evaluation / run_ensemble_evaluation wrote for `run`."""
-    return pd.read_csv(Path(results_dir) / run / f"per_slice_{split}.csv")
+METRICS = ["dice", "iou", "tumor_dice", "detection_acc", "empty_fp_rate"]  # the columns of the comparison
 
 
 def compare_runs(results_dir: str | Path, baseline: str, runs: list[str], split: str = "test",
                  n: int = 1000, seed: int = 0) -> pd.DataFrame:
     """One row per run (baseline first): its metrics, and for every metric the difference to the
     baseline with a 95% paired patient-level bootstrap interval (`d_<metric>`, `d_<metric>_lo/_hi`)."""
-    base = load_counts(results_dir, baseline, split)
+    tables = load_paired_counts(results_dir, [baseline, *runs], split)
+    base = tables[baseline]
     rows = []
-    for run in [baseline, *runs]:
-        other = load_counts(results_dir, run, split)
-        merged = base.merge(other, on=_KEYS, suffixes=("_a", "_b"), validate="one_to_one")
-        if len(merged) != len(base) or len(merged) != len(other):
-            raise ValueError(f"{run} was not evaluated on the same {split} slices as {baseline}")
-        a = merged[[f"{c}_a" for c in _COUNTS]].set_axis(_COUNTS, axis=1)
-        b = merged[[f"{c}_b" for c in _COUNTS]].set_axis(_COUNTS, axis=1)
-        diff = paired_bootstrap(a, b, merged["patient"], n=n, seed=seed)
+    for run, other in tables.items():
+        a, b = base[COUNTS], other[COUNTS]
+        diff = paired_bootstrap(a, b, base["patient"], n=n, seed=seed)
         row = {"run": run, **{k: v for k, v in compute_metrics(b).items() if k in METRICS}}
         for k in METRICS:
             row[f"d_{k}"] = diff[k]["diff"]
@@ -48,7 +38,7 @@ def verdict(lo: float, hi: float, higher_is_better: bool = True) -> str:
     return "better" if (lo > 0) == higher_is_better else "worse"
 
 
-def to_markdown(table: pd.DataFrame) -> str:
+def comparison_markdown(table: pd.DataFrame) -> str:
     """Compact table: Dice and tumor-slice Dice with their paired difference to the baseline (first row)."""
     lines = [
         "| Run | Dice | ΔDice (95% CI) | Tumor-slice Dice | ΔTumor-slice Dice (95% CI) | Detection | Empty FP | Verdict (Dice) |",
@@ -71,5 +61,5 @@ def write_comparison(table: pd.DataFrame, out_dir: str | Path, meta: dict) -> No
     """results/comparison.{csv,md,json}: the table, a readable version and the settings used."""
     out_dir = Path(out_dir)
     table.to_csv(out_dir / "comparison.csv", index=False)
-    (out_dir / "comparison.md").write_text(to_markdown(table))
+    (out_dir / "comparison.md").write_text(comparison_markdown(table))
     (out_dir / "comparison.json").write_text(json.dumps(meta, indent=2))

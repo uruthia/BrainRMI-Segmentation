@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "brain-mri-seg"
 version = "0.2.0"
-description = "Brain tumor segmentation on the LGG MRI dataset with U-Net models and Grad-CAM"
+description = "Brain tumor segmentation on the LGG MRI dataset: U-Net variants, Attention U-Net, TransUNet and UNETR, with Grad-CAM"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

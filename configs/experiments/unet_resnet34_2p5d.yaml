@@ -4,7 +4,4 @@ base: ../default.yaml
 data:
   context_slices: 1
 
-model:
-  encoder: resnet34
-
 run_name: unet_resnet34_2p5d

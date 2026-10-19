@@ -25,3 +25,8 @@ class BCEDiceLoss(nn.Module):
         intersection = (prob * target).sum()
         dice = (2 * intersection + self.smooth) / (prob.sum() + target.sum() + self.smooth)
         return self.bce(logits, target) + self.dice_weight * (1 - dice)
+
+
+def build_loss(train_cfg: dict) -> BCEDiceLoss:
+    """The loss of cfg["training"]["loss"] (configs of older checkpoints have none: the defaults)."""
+    return BCEDiceLoss(**(train_cfg.get("loss") or {}))

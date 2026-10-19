@@ -14,7 +14,7 @@ env/
 # Jupyter
 .ipynb_checkpoints/
 
-# Secrets (W&B API key lives here, see .env.example)
+# Secrets (W&B API key lives here; template: .env.example)
 .env
 
 # Dataset (download instructions in data/README.md)

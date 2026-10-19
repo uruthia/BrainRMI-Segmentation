@@ -9,11 +9,12 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from brain_mri_seg.compare import compare_runs, to_markdown, verdict
+from brain_mri_seg.compare import compare_runs, comparison_markdown, verdict
 from brain_mri_seg.data import BrainMRIDataset, build_loader, load_slice, neighbor_path, normalization
-from brain_mri_seg.engine import predict_split, run_ensemble_evaluation, run_evaluation, run_training
+from brain_mri_seg.evaluation import predict_split, run_ensemble_evaluation, run_evaluation
 from brain_mri_seg.metrics import paired_bootstrap
 from brain_mri_seg.models import build_model, checkpoint_path, load_checkpoint, save_checkpoint
+from brain_mri_seg.training import run_training
 
 
 @pytest.fixture
@@ -77,7 +78,7 @@ def test_flip_tta_is_a_no_op_for_a_flip_equivariant_model():
     assert not np.allclose(plain, tta)
 
 
-def _counts(dice_per_patient):
+def _counts_with_dice(dice_per_patient):
     """Per-slice counts with one tumor slice per patient whose Dice is given."""
     rows = []
     for d in dice_per_patient:
@@ -88,10 +89,10 @@ def _counts(dice_per_patient):
 
 def test_paired_bootstrap():
     patients = [f"p{i}" for i in range(10)]
-    a = _counts(np.linspace(0.6, 0.9, 10))
+    a = _counts_with_dice(np.linspace(0.6, 0.9, 10))
     same = paired_bootstrap(a, a.copy(), patients, n=50)
     assert same["dice"]["diff"] == 0 and same["dice"]["ci95"] == [0.0, 0.0]
-    better = paired_bootstrap(a, _counts(np.linspace(0.6, 0.9, 10) + 0.05), patients, n=50)
+    better = paired_bootstrap(a, _counts_with_dice(np.linspace(0.6, 0.9, 10) + 0.05), patients, n=50)
     assert better["dice"]["diff"] > 0 and better["dice"]["ci95"][0] > 0
     assert verdict(*better["dice"]["ci95"]) == "better" and verdict(-0.01, 0.02) == "within noise"
     with pytest.raises(ValueError):
@@ -100,21 +101,29 @@ def test_paired_bootstrap():
 
 def test_compare_runs(tmp_path):
     for run, dice in [("base", 0.7), ("good", 0.8)]:
-        counts = _counts([dice] * 4).assign(patient=["a", "a", "b", "c"], slice_num=[1, 2, 1, 1])
+        counts = _counts_with_dice([dice] * 4).assign(patient=["a", "a", "b", "c"], slice_num=[1, 2, 1, 1])
         (tmp_path / run).mkdir()
         counts.sample(frac=1, random_state=0).to_csv(tmp_path / run / "per_slice_test.csv", index=False)  # any order
     table = compare_runs(tmp_path, "base", ["good"], n=20)
     assert table["run"].tolist() == ["base", "good"]
     assert table.loc[0, "d_dice"] == 0 and table.loc[1, "d_dice"] > 0
-    assert "better" in to_markdown(table)
+    assert "better" in comparison_markdown(table)
+
+    other = _counts_with_dice([0.8] * 3).assign(patient=["a", "a", "b"], slice_num=[1, 2, 1])
+    (tmp_path / "fewer").mkdir()
+    other.to_csv(tmp_path / "fewer" / "per_slice_test.csv", index=False)
+    with pytest.raises(ValueError, match="same test slices"):
+        compare_runs(tmp_path, "base", ["fewer"], n=5)
 
 
-def test_tta_ensemble_end_to_end(data_cfg):
-    cfg = data_cfg
-    cfg["data"]["img_size"] = 64
-    cfg["training"]["epochs"] = 1
-    cfg["evaluation"]["n_prediction_samples"] = 0
-    cfg["evaluation"]["bootstrap"] = 10
+def test_ensemble_refuses_to_evaluate_on_its_calibration_split(cfg, tmp_path):
+    save_checkpoint(tmp_path / "m.pth", build_model(cfg, pretrained=False), cfg, epoch=1, metrics={})
+    with pytest.raises(ValueError, match="calibrated on val"):
+        run_ensemble_evaluation([tmp_path / "m.pth"], "ens", split="val")
+
+
+def test_tta_ensemble_end_to_end(tiny_cfg):
+    cfg = tiny_cfg
     run_training(cfg)
     run_evaluation(cfg=cfg)
     ckpt = checkpoint_path(cfg)

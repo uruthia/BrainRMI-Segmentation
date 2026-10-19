@@ -1,4 +1,4 @@
-"""Grad-CAM for binary segmentation models."""
+"""Grad-CAM for binary segmentation models, and the default layer it explains."""
 
 from __future__ import annotations
 
@@ -11,11 +11,24 @@ import torch.nn.functional as F
 from torch import nn
 
 from . import visualization as viz
-from .config import apply_overrides, resolve_path
 from .data import build_dataset, select_samples
 from .metrics import binarize
-from .models import checkpoint_path, get_target_layer, load_checkpoint
-from .utils import get_device
+from .models import checkpoint_path, load_for_inference
+from .results import run_dir, slice_name
+
+
+def get_target_layer(model: nn.Module, spec: str = "auto") -> nn.Module:
+    """Layer whose activations Grad-CAM explains: the last encoder block, or any module path."""
+    if spec != "auto":
+        return model.get_submodule(spec)
+    if hasattr(model, "bottleneck"):  # TransUNet, UNETR: the transformer output as a 1/16 feature map
+        return model.bottleneck
+    encoder = model.encoder
+    if hasattr(encoder, "layer4"):  # ResNet encoders
+        return encoder.layer4[-1]
+    if hasattr(encoder, "_blocks"):  # EfficientNet encoders
+        return encoder._blocks[-1]
+    raise ValueError(f"No default Grad-CAM layer for {type(encoder).__name__}: set gradcam.target_layer.")
 
 
 class GradCAM:
@@ -60,7 +73,7 @@ class GradCAM:
             so channels with gradients of both signs are not cancelled out.
         """
         device = next(self.model.parameters()).device
-        x = image.unsqueeze(0).to(device) if image.ndim == 3 else image.to(device)
+        x = image.unsqueeze(0).to(device)
         self.model.eval()
         self.model.zero_grad(set_to_none=True)
         self.activations = self.gradients = None  # never reuse the maps of a previous image
@@ -85,25 +98,21 @@ class GradCAM:
 def run_gradcam(checkpoint: str | Path | None = None, cfg: dict | None = None,
                 overrides: Iterable[str] = ()) -> list[Path]:
     """Grad-CAM figures for tumor slices of one split -> results/<run_name>/gradcam[_abs][_<layer>]/*.png."""
-    checkpoint = checkpoint or checkpoint_path(cfg)
-    model, cfg = load_checkpoint(checkpoint, cfg)
-    cfg = apply_overrides(cfg, overrides)
-    model.to(get_device(cfg["device"]))
+    model, cfg, _ = load_for_inference(checkpoint or checkpoint_path(cfg), cfg, overrides)
     g, pp = cfg["gradcam"], cfg["postprocess"]
 
     dataset = build_dataset(cfg, g["split"])
     # one folder per variant, so comparing settings does not overwrite figures
     folder = "gradcam" + ("_abs" if g["use_abs_gradients"] else "")
     folder += "" if g["target_layer"] == "auto" else f"_{g['target_layer']}"
-    out_dir = resolve_path(cfg["paths"]["results_dir"]) / cfg["run_name"] / folder
+    out_dir = run_dir(cfg) / folder
     saved = []
     with GradCAM(model, get_target_layer(model, g["target_layer"])) as cam:
         for idx in select_samples(dataset.df, g["n_samples"], seed=cfg["seed"]):
-            row = dataset.df.iloc[idx]
             heatmap, prob = cam(dataset[idx][0], g["use_positive_only"], g["use_abs_gradients"], pp["threshold"])
             image, mask = dataset.raw(idx)
             pred = binarize(prob, pp["threshold"], pp["min_area"])
-            name = f"{row['patient']}_{row['slice_num']}"
+            name = slice_name(dataset.df.iloc[idx])
             fig = viz.plot_gradcam(image, heatmap, mask, pred, title=f"{cfg['run_name']} | {name}")
             saved.append(viz.save_figure(fig, out_dir / f"{name}.png"))
     return saved

@@ -1,26 +1,18 @@
 import optuna
 import pytest
-import torch
+import yaml
 
-from brain_mri_seg.config import load_config
-from brain_mri_seg.engine import run_training
-from brain_mri_seg.losses import BCEDiceLoss
-from brain_mri_seg.search import (best_overrides, load_search_config, nested, sample_config, set_param,
+from brain_mri_seg.config import load_config, resolve_path
+from brain_mri_seg.search import (best_overrides, best_so_far, load_search_config, nested, sample_config, set_param,
                                   write_best_experiment)
-from brain_mri_seg.utils import wandb_group
+from brain_mri_seg.tracking import wandb_group
+from brain_mri_seg.training import run_training
 
-SPACE = {
-    "training.lr": {"type": "float", "low": 1e-5, "high": 1e-3, "log": True},
-    "training.optimizer": {"type": "categorical", "choices": {
-        "Adam": {"name": "Adam", "params": {}},
-        "SGD_Nesterov": {"name": "SGD", "params": {"momentum": 0.9, "nesterov": True}}}},
-    "training.optimizer.params.weight_decay": {"type": "float", "low": 1e-6, "high": 1e-2, "log": True},
-    "training.loss.dice_weight": {"type": "float", "low": 0.5, "high": 2.0},
-    "data.augment.rotate.limit": {"type": "int", "low": 0, "high": 30},
-    "training.scheduler.patience": {"type": "categorical", "choices": [1, 2, 3]},
-}
-PARAMS = {"training.lr": 3e-4, "training.optimizer": "SGD_Nesterov", "training.optimizer.params.weight_decay": 1e-4,
-          "training.loss.dice_weight": 1.5, "data.augment.rotate.limit": 12, "training.scheduler.patience": 2}
+with open(resolve_path("configs/optuna_search.yaml")) as f:
+    SPACE = yaml.safe_load(f)["search"]["space"]  # the real search space, so a typo in it fails here
+PARAMS = {"training.lr": 3e-4, "training.batch_size": 16, "training.optimizer": "SGD_Nesterov",
+          "training.optimizer.params.weight_decay": 1e-4, "training.loss.dice_weight": 1.5,
+          "data.augment.rotate.limit": 12, "training.scheduler.patience": 2}
 
 
 def test_sample_config_applies_every_suggestion(cfg):
@@ -55,13 +47,13 @@ def test_best_overrides_are_nested_and_keep_grad_clip(cfg):
     assert nested({"a.b": 1, "a.c": 2}) == {"a": {"b": 1, "c": 2}}
 
 
-def test_dice_weight_scales_only_the_dice_term():
-    logits, target = torch.zeros(1, 1, 4, 4), torch.zeros(1, 1, 4, 4)
-    target[..., :2, :] = 1
-    base, double, none = BCEDiceLoss(), BCEDiceLoss(dice_weight=2.0), BCEDiceLoss(dice_weight=0.0)
-    bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, target)
-    assert none(logits, target) == pytest.approx(bce.item())
-    assert double(logits, target) - none(logits, target) == pytest.approx(2 * (base(logits, target) - none(logits, target)))
+def test_space_matches_the_params():
+    assert set(SPACE) == set(PARAMS)
+
+
+def test_best_so_far_follows_the_monitor_mode():
+    assert best_so_far([0.5, 0.7, 0.6]) == [0.5, 0.7, 0.7]
+    assert best_so_far([0.5, 0.7, 0.4], mode="min") == [0.5, 0.5, 0.4]
 
 
 def test_on_epoch_exception_stops_training(data_cfg):
@@ -112,3 +104,10 @@ def test_wandb_groups_follow_the_model_family(cfg):
     assert wandb_group(final) == "Unet" and final["wandb"]["tags"] == ["final"]
     cfg["wandb"]["group"] = "ablation"
     assert wandb_group(cfg) == "ablation"
+
+
+def test_typo_in_the_search_file_is_rejected(tmp_path):
+    bad = tmp_path / "search.yaml"
+    bad.write_text("traning: {epochs: 2}\nsearch: {}\n")
+    with pytest.raises(KeyError, match="traning"):
+        load_search_config(bad, "configs/experiments/unet_resnet34.yaml")

@@ -15,23 +15,27 @@ import copy
 import os
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import optuna
 import yaml
+from optuna.trial import TrialState
 
-from .config import apply_overrides, deep_merge, get_by_path, load_config, resolve_path, set_by_path
+from .config import (apply_overrides, check_keys, deep_merge, default_config, get_by_path, load_config, resolve_path,
+                     set_by_path)
 
 
 def load_search_config(search_path: str | Path, experiment_path: str | Path, overrides=()) -> dict:
     """Config of a search on one model: the experiment (model, input, training recipe), then the search file
-    without its `base` (short trials, search space), then the command-line overrides.
+    (short trials, search space), then the command-line overrides.
 
     Names left null in the search file come from the experiment's run name <exp>, so every model has its own
-    study (search.study_name = <exp>), folder (results/optuna/<exp>) and tuned config (experiments/<exp>_tuned.yaml).
+    study (search.study_name = <exp>), folder (results/optuna/<exp>) and tuned config
+    (configs/experiments/<exp>_tuned.yaml).
     """
     experiment = load_config(experiment_path)
     with open(resolve_path(search_path)) as f:
         search_file = yaml.safe_load(f)
-    search_file.pop("base", None)
+    check_keys({k: v for k, v in search_file.items() if k != "search"}, default_config(), source=str(search_path))
     cfg = apply_overrides(deep_merge(experiment, search_file), overrides)
     name, search = experiment["run_name"], cfg["search"]
     search["study_name"] = search["study_name"] or name
@@ -104,3 +108,25 @@ def write_best_experiment(best_cfg: dict, space: dict, path: str | Path, experim
     body = {"base": base, "run_name": run_name, **best_overrides(best_cfg, space), "wandb": {"tags": ["tuned"]}}
     header = f"# Best of the Optuna search (trial {trial}, validation score {value:.4f}); trained here for the full length.\n"
     path.write_text(header + yaml.safe_dump(body, sort_keys=False))
+
+
+def best_so_far(values: list[float], mode: str = "max") -> list[float]:
+    """Running best of the trial values: the highest so far with mode=max, the lowest with min."""
+    pick = max if mode == "max" else min
+    return [pick(values[: i + 1]) for i in range(len(values))]
+
+
+def plot_history(study: optuna.Study, path: str | Path, metric: str, mode: str = "max") -> None:
+    """Score of every finished trial and the best so far (the highest with mode=max, the lowest with min)."""
+    trials = [t for t in study.trials if t.state == TrialState.COMPLETE]
+    if not trials:
+        return
+    values = [t.value for t in trials]
+    fig, ax = plt.subplots(figsize=(6, 3.5))
+    ax.scatter([t.number for t in trials], values, s=18, label="trial")
+    ax.plot([t.number for t in trials], best_so_far(values, mode), color="C1", label="best so far")
+    ax.set(xlabel="trial", ylabel=f"val {metric}", title="Optuna search")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)

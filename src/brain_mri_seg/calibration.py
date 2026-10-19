@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import cv2
 import numpy as np
 import pandas as pd
 
-from .metrics import compute_metrics
+from .metrics import components, compute_metrics
 
 
 def _component_counts(pred: np.ndarray, truth: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Area and true-positive pixels of every connected component of `pred` (background excluded)."""
-    n, labels, stats, _ = cv2.connectedComponentsWithStats(pred.astype(np.uint8), connectivity=8)
-    tp = np.bincount(labels[truth], minlength=n)
-    return stats[1:, cv2.CC_STAT_AREA], tp[1:]
+    labels, areas = components(pred)
+    tp = np.bincount(labels[truth], minlength=len(areas))
+    return areas[1:], tp[1:]
 
 
 def sweep(probs: np.ndarray, masks: np.ndarray, thresholds, min_areas) -> pd.DataFrame:

@@ -3,6 +3,5 @@ base: ../default.yaml
 
 model:
   arch: AttentionUnet
-  encoder: resnet34
 
 run_name: attention_unet_resnet34
