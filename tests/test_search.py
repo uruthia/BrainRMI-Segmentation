@@ -2,9 +2,12 @@ import optuna
 import pytest
 import torch
 
+from brain_mri_seg.config import load_config
 from brain_mri_seg.engine import run_training
 from brain_mri_seg.losses import BCEDiceLoss
-from brain_mri_seg.search import best_overrides, nested, sample_config, set_param
+from brain_mri_seg.search import (best_overrides, load_search_config, nested, sample_config, set_param,
+                                  write_best_experiment)
+from brain_mri_seg.utils import wandb_group
 
 SPACE = {
     "training.lr": {"type": "float", "low": 1e-5, "high": 1e-3, "log": True},
@@ -75,3 +78,37 @@ def test_on_epoch_exception_stops_training(data_cfg):
     with pytest.raises(optuna.TrialPruned):
         run_training(data_cfg, on_epoch=on_epoch)
     assert [e for e, _ in seen] == [1, 2]
+
+
+def test_search_config_keeps_the_model_of_the_experiment():
+    cfg = load_search_config("configs/optuna_search.yaml", "configs/experiments/transunet_r50_vit_b16.yaml",
+                             ["training.epochs=2"])
+    assert cfg["model"]["arch"] == "TransUNet" and cfg["run_name"] == "transunet_r50_vit_b16"
+    assert cfg["training"]["optimizer"]["name"] == "AdamW"  # the experiment's recipe ...
+    assert cfg["training"]["epochs"] == 2 and cfg["training"]["save_checkpoint"] is False  # ... under the search file
+    assert cfg["search"]["study_name"] == "transunet_r50_vit_b16"
+    assert cfg["paths"]["results_dir"] == "results/optuna/transunet_r50_vit_b16"
+    assert cfg["search"]["best_experiment"] == "configs/experiments/transunet_r50_vit_b16_tuned.yaml"
+
+
+def test_tuned_experiment_inherits_the_searched_model(tmp_path):
+    experiment = "configs/experiments/unetr_vit_b16.yaml"
+    cfg = load_search_config("configs/optuna_search.yaml", experiment)
+    best = sample_config(optuna.trial.FixedTrial(PARAMS), cfg, SPACE)
+    path = tmp_path / "unetr_vit_b16_tuned.yaml"
+    write_best_experiment(best, SPACE, path, experiment, run_name="unetr_vit_b16_tuned", trial=3, value=0.8)
+    tuned = load_config(path)
+    assert tuned["model"] == load_config(experiment)["model"]
+    assert tuned["run_name"] == "unetr_vit_b16_tuned" and tuned["training"]["lr"] == 3e-4
+    assert tuned["training"]["epochs"] == 50 and tuned["training"]["warmup_epochs"] == 3  # not the short trials
+
+
+def test_wandb_groups_follow_the_model_family(cfg):
+    assert wandb_group(cfg) == "Unet" and cfg["wandb"]["job_type"] == "train"
+    trials = load_search_config("configs/optuna_search.yaml", "configs/experiments/transunet_r50_vit_b16.yaml")
+    assert wandb_group(trials) == "TransUNet"  # same group as the final TransUNet run
+    assert trials["wandb"]["job_type"] == "optuna" and trials["wandb"]["tags"] == ["optuna"]
+    final = load_config("configs/experiments/unet_resnet34.yaml")
+    assert wandb_group(final) == "Unet" and final["wandb"]["tags"] == ["final"]
+    cfg["wandb"]["group"] = "ablation"
+    assert wandb_group(cfg) == "ablation"

@@ -10,17 +10,24 @@ import torch
 from torch import nn
 
 from .config import resolve_path
+from .custom_models import AttentionUnet, TransUNet, UNETR
 from .data import in_channels
 from .utils import provenance
 
 
 def build_model(cfg: dict, pretrained: bool = True) -> nn.Module:
-    """U-Net (or any smp architecture) with one output channel of raw logits."""
+    """Any smp architecture, AttentionUnet, TransUNet or UNETR, with one output channel of raw logits."""
     m = cfg["model"]
+    weights = m["encoder_weights"] if pretrained else None
+    if m["arch"] == "AttentionUnet":
+        return AttentionUnet(m["encoder"], weights, in_channels(cfg), classes=1)
+    if m["arch"] in ("TransUNet", "UNETR"):  # timm ViT encoders; model.encoder is only a label
+        vit_model = {"TransUNet": TransUNet, "UNETR": UNETR}[m["arch"]]
+        return vit_model(in_channels(cfg), classes=1, img_size=cfg["data"]["img_size"], pretrained=weights is not None)
     return smp.create_model(
         arch=m["arch"],
         encoder_name=m["encoder"],
-        encoder_weights=m["encoder_weights"] if pretrained else None,
+        encoder_weights=weights,
         in_channels=in_channels(cfg),
         classes=1,
         activation=None,
@@ -91,6 +98,8 @@ def get_target_layer(model: nn.Module, spec: str = "auto") -> nn.Module:
     """Layer whose activations Grad-CAM explains: the last encoder block, or any module path."""
     if spec != "auto":
         return model.get_submodule(spec)
+    if hasattr(model, "bottleneck"):  # TransUNet, UNETR: the transformer output as a 1/16 feature map
+        return model.bottleneck
     encoder = model.encoder
     if hasattr(encoder, "layer4"):  # ResNet encoders
         return encoder.layer4[-1]

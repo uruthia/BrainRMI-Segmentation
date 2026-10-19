@@ -5,17 +5,41 @@ The search space is declared in YAML (`search.space`, dotted config key -> how t
     training.lr:         {type: float, low: 1.0e-5, high: 1.0e-3, log: true}
     training.batch_size: {type: categorical, choices: [8, 16, 32]}
     training.optimizer:  {type: categorical, choices: {Adam: {name: Adam, params: {}}}}   # label -> whole value
+
+Each search runs on one model: the search file is laid over an experiment config (load_search_config).
 """
 
 from __future__ import annotations
 
 import copy
+import os
 from pathlib import Path
 
 import optuna
 import yaml
 
-from .config import get_by_path, set_by_path
+from .config import apply_overrides, deep_merge, get_by_path, load_config, resolve_path, set_by_path
+
+
+def load_search_config(search_path: str | Path, experiment_path: str | Path, overrides=()) -> dict:
+    """Config of a search on one model: the experiment (model, input, training recipe), then the search file
+    without its `base` (short trials, search space), then the command-line overrides.
+
+    Names left null in the search file come from the experiment's run name <exp>, so every model has its own
+    study (search.study_name = <exp>), folder (results/optuna/<exp>) and tuned config (experiments/<exp>_tuned.yaml).
+    """
+    experiment = load_config(experiment_path)
+    with open(resolve_path(search_path)) as f:
+        search_file = yaml.safe_load(f)
+    search_file.pop("base", None)
+    cfg = apply_overrides(deep_merge(experiment, search_file), overrides)
+    name, search = experiment["run_name"], cfg["search"]
+    search["study_name"] = search["study_name"] or name
+    search["best_experiment"] = search["best_experiment"] or f"configs/experiments/{name}_tuned.yaml"
+    search["experiment"] = str(experiment_path)
+    if cfg["paths"]["results_dir"] is None:
+        cfg["paths"]["results_dir"] = f"results/optuna/{name}"
+    return cfg
 
 
 def set_param(cfg: dict, key: str, value) -> None:
@@ -70,12 +94,13 @@ def best_overrides(best_cfg: dict, space: dict) -> dict:
     return nested({key: get_by_path(best_cfg, key) for key in [*space, "training.grad_clip"]})
 
 
-def write_best_experiment(best_cfg: dict, space: dict, path: str | Path, run_name: str, trial: int,
-                          value: float) -> None:
-    """An experiment YAML (inherits default.yaml) with only the tuned values, ready to train for the full length."""
+def write_best_experiment(best_cfg: dict, space: dict, path: str | Path, experiment: str | Path, run_name: str,
+                          trial: int, value: float) -> None:
+    """An experiment YAML that inherits the searched experiment (so the model, its input and recipe) and sets
+    only the tuned values, ready to train for the full length."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = {"base": "../default.yaml", "run_name": run_name, "model": {"encoder": best_cfg["model"]["encoder"]},
-            **best_overrides(best_cfg, space), "wandb": {"tags": ["tuned"]}}
+    base = Path(os.path.relpath(resolve_path(experiment), path.resolve().parent)).as_posix()
+    body = {"base": base, "run_name": run_name, **best_overrides(best_cfg, space), "wandb": {"tags": ["tuned"]}}
     header = f"# Best of the Optuna search (trial {trial}, validation score {value:.4f}); trained here for the full length.\n"
     path.write_text(header + yaml.safe_dump(body, sort_keys=False))

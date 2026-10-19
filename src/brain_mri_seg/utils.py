@@ -69,8 +69,15 @@ def _has_wandb_key() -> bool:
         return False
 
 
-def init_wandb(cfg: dict, job_type: str = "train"):
-    """Start a W&B run for `cfg`. The API key comes from WANDB_API_KEY (also read from an untracked .env file) or `wandb login`.
+def wandb_group(cfg: dict) -> str:
+    """W&B group of a run: wandb.group, or by default the model family (model.arch: Unet, TransUNet, ...),
+    so the final runs and the Optuna trials of one architecture sit together."""
+    return cfg["wandb"]["group"] or cfg["model"]["arch"]
+
+
+def init_wandb(cfg: dict, job_type: str | None = None):
+    """Start a W&B run for `cfg` in its group (wandb_group); job_type defaults to wandb.job_type (train, optuna).
+    The API key comes from WANDB_API_KEY (also read from an untracked .env file) or `wandb login`.
 
     Use it as a context manager (`with init_wandb(cfg) as run:`) so the run is closed
     even if training fails. With wandb.mode=disabled it returns a run that does nothing.
@@ -89,10 +96,10 @@ def init_wandb(cfg: dict, job_type: str = "train"):
     return wandb.init(
         entity=settings["entity"],
         project=settings["project"],
-        group=settings["group"],
+        group=wandb_group(cfg),
         tags=settings["tags"],
         name=cfg["run_name"],
-        job_type=job_type,
+        job_type=job_type or settings.get("job_type", "train"),
         mode=mode,
         config=cfg,
         dir=project_root(),

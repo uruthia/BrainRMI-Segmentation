@@ -1,18 +1,15 @@
 # Optuna hyper-parameter search: TPE sampler + median pruner, objective = best validation Dice.
-# The test split is never touched. Trials are short (see `training`); the best values are then
-# trained for the full length with configs/experiments/unet_resnet34_tuned.yaml.
+# The test split is never touched. This file is laid over the experiment of one model (--experiment,
+# default U-Net ResNet34), which fixes the model, its input and its recipe. Trials are short (see `training`);
+# the best values are then trained for the full length with configs/experiments/<run_name>_tuned.yaml.
+# Same space and budget for every model, so the tuned models stay comparable.
 #   python scripts/optuna_search.py --config configs/optuna_search.yaml --n-trials 2 --set data.limit=64 training.epochs=2   # smoke test
-#   python scripts/optuna_search.py --config configs/optuna_search.yaml
-# Resumable: the study lives in results/optuna/study.db, a second run only adds the missing trials.
+#   python scripts/optuna_search.py --config configs/optuna_search.yaml --experiment configs/experiments/transunet_r50_vit_b16.yaml
+# Resumable: the study lives in results/optuna/<run_name>/study.db, a second run only adds the missing trials.
 base: default.yaml
 
-run_name: optuna
-
 paths:
-  results_dir: results/optuna       # trial folders, study.db, trials.csv, history.png
-
-model:
-  encoder: resnet34
+  results_dir: null                 # null = results/optuna/<run_name>: trial folders, study.db, trials.csv, history.png
 
 training:
   epochs: 15
@@ -23,15 +20,16 @@ training:
 calibration:
   enabled: false
 
-wandb:
-  group: optuna
+wandb:                              # trials go to the group of their model family, marked as optuna
+  job_type: optuna
+  tags: [optuna]
 
 search:
-  study_name: unet_resnet34
+  study_name: null                  # null = the experiment's run_name
   n_trials: 30
   seed: 42
   pruner: {n_startup_trials: 5, n_warmup_steps: 3}   # a trial below the median of the finished ones is stopped
-  best_experiment: configs/experiments/unet_resnet34_tuned.yaml
+  best_experiment: null             # null = configs/experiments/<run_name>_tuned.yaml
   # The optimizer comes before its weight decay: the choice replaces the whole optimizer block.
   space:
     training.lr: {type: float, low: 1.0e-5, high: 1.0e-3, log: true}

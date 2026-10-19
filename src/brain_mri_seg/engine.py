@@ -148,7 +148,7 @@ def run_training(cfg: dict, on_epoch: Callable[[int, dict], None] | None = None)
     print(f"{cfg['run_name']}: {len(train_loader.dataset)} train / {len(val_loader.dataset)} val slices on {device}")
 
     history, best, best_state = [], {}, None
-    with init_wandb(cfg, job_type="train") as run:
+    with init_wandb(cfg) as run:
         for epoch in range(1, tcfg["epochs"] + 1):
             train_m = train_one_epoch(model, train_loader, loss_fn, optimizer, device, threshold, tcfg["grad_clip"])
             val_m = evaluate(model, val_loader, loss_fn, device, threshold)

@@ -10,11 +10,13 @@ import cv2
 import numpy as np
 import pandas as pd
 import segmentation_models_pytorch as smp
+import timm
 import torch
 from albumentations.pytorch import ToTensorV2
 from torch.utils.data import DataLoader, Dataset
 
 from .config import resolve_path
+from .custom_models import VIT_WEIGHTS
 
 
 def data_root(cfg: dict) -> Path:
@@ -115,7 +117,8 @@ def in_channels(cfg: dict) -> int:
 
 
 def normalization(cfg: dict) -> tuple[tuple, tuple]:
-    """Mean and std (per channel, for [0, 1] inputs) that the encoder weights were trained with.
+    """Mean and std (per channel, for [0, 1] inputs) that the encoder weights were trained with
+    (from smp for its encoders, from timm for the ViT of TransUNet and UNETR).
 
     Without pretrained weights, or with data.normalize off, the image is only scaled to [0, 1].
     With 2.5D input the values are repeated for every stacked slice.
@@ -123,6 +126,9 @@ def normalization(cfg: dict) -> tuple[tuple, tuple]:
     weights, repeat = cfg["model"]["encoder_weights"], in_channels(cfg) // 3
     if not cfg["data"]["normalize"] or weights is None:
         return (0.0,) * 3 * repeat, (1.0,) * 3 * repeat
+    if cfg["model"]["arch"] in VIT_WEIGHTS:
+        pretrained_cfg = timm.models.get_pretrained_cfg(VIT_WEIGHTS[cfg["model"]["arch"]])
+        return tuple(pretrained_cfg.mean) * repeat, tuple(pretrained_cfg.std) * repeat
     params = smp.encoders.get_preprocessing_params(cfg["model"]["encoder"], weights)
     return tuple(params["mean"]) * repeat, tuple(params["std"]) * repeat
 
