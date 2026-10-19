@@ -40,6 +40,7 @@ Same split and recipe, one training run each. ΔDice is the difference to U-Net 
 - Only the two-encoder TTA ensemble is clearly better; flip TTA alone gives a small, consistent gain that just touches 0.
 - 2.5D input, U-Net++ and ConvNeXt-Tiny do not help here. Retraining the same model also moves Dice by about ±0.01, so single runs cannot separate them.
 - TTA and ensembles reuse the trained checkpoints; their threshold and minimum area are calibrated again on the validation split.
+- Significance tests (`scripts/stat_tests.py`, one Dice per patient, 17 pairs): the Friedman test over the 7 runs gives p = 0.04, but against the baseline no run survives Holm correction. The ensemble gains +0.019 in mean patient Dice (95% CI −0.001, +0.051; 11 of 17 patients better, Wilcoxon p = 0.10). Pooled Dice, as in the table, weights large tumors more than the patient mean does. With 17 patients the power is low: "not significant" does not mean "equal". Full tables: `results/benchmark/stat_tests.md`.
 - Reproduce with `scripts/benchmark.sh` (~1 h on an Apple M-series GPU). Full table: `results/benchmark/comparison.md`; per-run reports: `results/benchmark/<run>/`.
 
 ## Quick start
@@ -79,6 +80,7 @@ python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml --set 
 python scripts/grid_search.py --config configs/grid_search.yaml --dry-run        # hyper-parameter grid
 python scripts/ensemble.py --checkpoints models/unet_resnet34.pth --tta --name unet_resnet34_tta   # flip TTA / ensembles
 python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta       # paired bootstrap vs a baseline
+python scripts/stat_tests.py --baseline unet_resnet34 --runs unet_resnet34_tta    # Wilcoxon / permutation tests per patient
 scripts/benchmark.sh                                                              # the improvements table below
 pytest
 ```
@@ -107,7 +109,7 @@ data/                 README (download, license), splits/ (tracked), raw/ (datas
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
 results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM; benchmark/
-scripts/              train, evaluate, gradcam, ensemble, compare, grid_search, check_data, reproduce.sh, benchmark.sh
+scripts/              train, evaluate, gradcam, ensemble, compare, grid_search, stat_tests, check_data, reproduce.sh, benchmark.sh
 src/brain_mri_seg/    the package
 tests/                pytest suite
 ```

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cheap improvements vs the U-Net ResNet34 baseline, on the fixed split. Needs the two
 # reference checkpoints (scripts/reproduce.sh). Outputs -> results/benchmark/<run>/ and
-# results/benchmark/comparison.{csv,md,json}; checkpoints -> models/<run>.pth.
+# results/benchmark/comparison.{csv,md,json} and stat_tests.{csv,md}; checkpoints -> models/<run>.pth.
 #
 #   scripts/benchmark.sh                      # any extra KEY=VALUE is passed to every step
 set -euo pipefail
@@ -27,4 +27,7 @@ for experiment in unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny; d
 done
 
 python scripts/compare.py --baseline unet_resnet34 --set "${common[@]}" --runs \
+    unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny
+
+python scripts/stat_tests.py --baseline unet_resnet34 --all-pairs --set "${common[@]}" --runs \
     unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny

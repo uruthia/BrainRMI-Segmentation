@@ -17,6 +17,7 @@ dependencies = [
     "opencv-python-headless>=4.10,<5",
     "numpy",
     "pandas",
+    "scipy",
     "matplotlib",
     "pyyaml",
     "tqdm",
