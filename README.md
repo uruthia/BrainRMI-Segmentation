@@ -78,6 +78,7 @@ python scripts/train.py --config configs/experiments/unet_resnet34.yaml         
 python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml       # test metrics and figures
 python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml --set gradcam.use_abs_gradients=true
 python scripts/grid_search.py --config configs/grid_search.yaml --dry-run        # hyper-parameter grid
+python scripts/optuna_search.py --config configs/optuna_search.yaml              # Optuna search (resumable), best values -> configs/experiments/unet_resnet34_tuned.yaml
 python scripts/ensemble.py --checkpoints models/unet_resnet34.pth --tta --name unet_resnet34_tta   # flip TTA / ensembles
 python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta       # paired bootstrap vs a baseline
 python scripts/stat_tests.py --baseline unet_resnet34 --runs unet_resnet34_tta    # Wilcoxon / permutation tests per patient
@@ -100,16 +101,17 @@ Runs log to W&B project `BrainTumor_segmentation` under your default entity. Put
 - Seeds are fixed. GPU kernels (CUDA, MPS) are not fully deterministic, so a retrained model can differ by about ±0.01 Dice.
 - Every checkpoint and report records the git commit, library versions and device (`provenance`).
 - The grid search (`configs/grid_search.yaml`) dates from the course project and was not re-run with the current method.
+- `scripts/optuna_search.py` (TPE + median pruner, objective = best validation Dice, test split untouched) searches lr, batch size, optimizer, weight decay, Dice-loss weight, rotation and scheduler patience with short trials. The tuned values are not part of the reported models until the search has been run and the tuned model compared with `scripts/stat_tests.py`.
 
 ## Repository layout
 
 ```
-configs/              default.yaml, experiments/ (final models and benchmark variants), grid_search.yaml
+configs/              default.yaml, experiments/ (final models and benchmark variants), grid_search.yaml, optuna_search.yaml
 data/                 README (download, license), splits/ (tracked), raw/ (dataset, not tracked)
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
 results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM; benchmark/
-scripts/              train, evaluate, gradcam, ensemble, compare, grid_search, stat_tests, check_data, reproduce.sh, benchmark.sh
+scripts/              train, evaluate, gradcam, ensemble, compare, grid_search, optuna_search, stat_tests, check_data, reproduce.sh, benchmark.sh
 src/brain_mri_seg/    the package
 tests/                pytest suite
 ```

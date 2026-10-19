@@ -1,0 +1,81 @@
+"""Optuna hyper-parameter search: turns trial suggestions into configs and reports the best trial.
+
+The search space is declared in YAML (`search.space`, dotted config key -> how to sample it):
+
+    training.lr:         {type: float, low: 1.0e-5, high: 1.0e-3, log: true}
+    training.batch_size: {type: categorical, choices: [8, 16, 32]}
+    training.optimizer:  {type: categorical, choices: {Adam: {name: Adam, params: {}}}}   # label -> whole value
+"""
+
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+
+import optuna
+import yaml
+
+from .config import get_by_path, set_by_path
+
+
+def set_param(cfg: dict, key: str, value) -> None:
+    """Set a dotted config key. A key inside an optimizer `params` block may be new (e.g. weight_decay)."""
+    if "params" in key.split(".")[:-1]:
+        parent = get_by_path(cfg, key.rsplit(".", 1)[0])
+        parent[key.rsplit(".", 1)[1]] = value
+    else:
+        set_by_path(cfg, key, value)
+
+
+def suggest(trial: optuna.Trial, key: str, spec: dict):
+    """One value for `key` from `trial`, as described by its entry of the search space."""
+    kind = spec["type"]
+    if kind == "float":
+        return trial.suggest_float(key, spec["low"], spec["high"], log=spec.get("log", False))
+    if kind == "int":
+        return trial.suggest_int(key, spec["low"], spec["high"], log=spec.get("log", False))
+    if kind == "categorical":
+        choices = spec["choices"]
+        if isinstance(choices, dict):  # label -> value, so a whole block (e.g. the optimizer) can be a choice
+            return copy.deepcopy(choices[trial.suggest_categorical(key, list(choices))])
+        return trial.suggest_categorical(key, choices)
+    raise ValueError(f"Unknown search type {kind!r} for {key}")
+
+
+def sample_config(trial: optuna.Trial, base_cfg: dict, space: dict) -> dict:
+    """Copy of `base_cfg` with every entry of `space` set to the value `trial` suggests (in the order listed)."""
+    cfg = copy.deepcopy(base_cfg)
+    cfg.pop("search", None)
+    for key, spec in space.items():
+        set_param(cfg, key, suggest(trial, key, spec))
+    cfg["run_name"] = f"{base_cfg['run_name']}_trial{trial.number:03d}"
+    return cfg
+
+
+def nested(dotted: dict) -> dict:
+    """{"a.b": 1, "a.c": 2} -> {"a": {"b": 1, "c": 2}}"""
+    out: dict = {}
+    for key, value in dotted.items():
+        node = out
+        *parents, last = key.split(".")
+        for part in parents:
+            node = node.setdefault(part, {})
+        node[last] = value
+    return out
+
+
+def best_overrides(best_cfg: dict, space: dict) -> dict:
+    """The searched values of the best trial's config (and the gradient clipping they were found with),
+    nested like the config file."""
+    return nested({key: get_by_path(best_cfg, key) for key in [*space, "training.grad_clip"]})
+
+
+def write_best_experiment(best_cfg: dict, space: dict, path: str | Path, run_name: str, trial: int,
+                          value: float) -> None:
+    """An experiment YAML (inherits default.yaml) with only the tuned values, ready to train for the full length."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = {"base": "../default.yaml", "run_name": run_name, "model": {"encoder": best_cfg["model"]["encoder"]},
+            **best_overrides(best_cfg, space), "wandb": {"tags": ["tuned"]}}
+    header = f"# Best of the Optuna search (trial {trial}, validation score {value:.4f}); trained here for the full length.\n"
+    path.write_text(header + yaml.safe_dump(body, sort_keys=False))

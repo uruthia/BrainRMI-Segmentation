@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Iterable
+from typing import Callable, Iterable
 
 import numpy as np
 import pandas as pd
@@ -119,12 +119,14 @@ def run_calibration(model, cfg: dict, device, loader=None) -> tuple[dict, pd.Dat
     return best_postprocess(table, "dice"), table
 
 
-def run_training(cfg: dict) -> dict:
+def run_training(cfg: dict, on_epoch: Callable[[int, dict], None] | None = None) -> dict:
     """Train one model as described by `cfg`. Returns the metrics of the best epoch.
 
     The best epoch is the one with the best training.monitor value on the validation split.
     Writes results/<run_name>/{config.yaml, history.csv, curves.png, calibration.csv} and, if
     training.save_checkpoint, the best epoch to models/<run_name>.pth.
+    `on_epoch(epoch, val_metrics)` is called after every epoch; an exception it raises (e.g. to prune a
+    hyper-parameter search trial) ends the training.
     """
     seed_everything(cfg["seed"])
     device = get_device(cfg["device"])
@@ -141,7 +143,7 @@ def run_training(cfg: dict) -> dict:
     plateau = (ReduceLROnPlateau(optimizer, mode=monitor["mode"], **tcfg["scheduler"])
                if tcfg["scheduler"] else None)
     stopper = EarlyStopping(**tcfg["early_stopping"], mode=monitor["mode"])
-    loss_fn = BCEDiceLoss()
+    loss_fn = BCEDiceLoss(**(tcfg.get("loss") or {}))
     threshold = cfg["postprocess"]["threshold"]
     print(f"{cfg['run_name']}: {len(train_loader.dataset)} train / {len(val_loader.dataset)} val slices on {device}")
 
@@ -162,6 +164,8 @@ def run_training(cfg: dict) -> dict:
                   f"val dice {val_m['dice']:.4f}  val iou {val_m['iou']:.4f}  lr {row['lr']:.1e}")
 
             value = val_m[monitor["metric"]]
+            if on_epoch is not None:
+                on_epoch(epoch, val_m)
             if stopper.step(value):
                 best = row
                 best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}

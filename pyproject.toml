@@ -24,6 +24,7 @@ dependencies = [
     # >=0.22.3 accepts the new, longer W&B API keys
     "wandb>=0.22.3",
     "python-dotenv",
+    "optuna>=5.0.0",
 ]
 
 [project.optional-dependencies]

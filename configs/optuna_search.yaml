@@ -1,0 +1,48 @@
+# Optuna hyper-parameter search: TPE sampler + median pruner, objective = best validation Dice.
+# The test split is never touched. Trials are short (see `training`); the best values are then
+# trained for the full length with configs/experiments/unet_resnet34_tuned.yaml.
+#   python scripts/optuna_search.py --config configs/optuna_search.yaml --n-trials 2 --set data.limit=64 training.epochs=2   # smoke test
+#   python scripts/optuna_search.py --config configs/optuna_search.yaml
+# Resumable: the study lives in results/optuna/study.db, a second run only adds the missing trials.
+base: default.yaml
+
+run_name: optuna
+
+paths:
+  results_dir: results/optuna       # trial folders, study.db, trials.csv, history.png
+
+model:
+  encoder: resnet34
+
+training:
+  epochs: 15
+  grad_clip: 1.0
+  early_stopping: {patience: 5, min_delta: 0.0}
+  save_checkpoint: false
+
+calibration:
+  enabled: false
+
+wandb:
+  group: optuna
+
+search:
+  study_name: unet_resnet34
+  n_trials: 30
+  seed: 42
+  pruner: {n_startup_trials: 5, n_warmup_steps: 3}   # a trial below the median of the finished ones is stopped
+  best_experiment: configs/experiments/unet_resnet34_tuned.yaml
+  # The optimizer comes before its weight decay: the choice replaces the whole optimizer block.
+  space:
+    training.lr: {type: float, low: 1.0e-5, high: 1.0e-3, log: true}
+    training.batch_size: {type: categorical, choices: [8, 16, 32]}
+    training.optimizer:
+      type: categorical
+      choices:
+        Adam: {name: Adam, params: {}}
+        AdamW: {name: AdamW, params: {}}
+        SGD_Nesterov: {name: SGD, params: {momentum: 0.9, nesterov: true}}
+    training.optimizer.params.weight_decay: {type: float, low: 1.0e-6, high: 1.0e-2, log: true}
+    training.loss.dice_weight: {type: float, low: 0.5, high: 2.0, log: true}
+    data.augment.rotate.limit: {type: int, low: 0, high: 30}
+    training.scheduler.patience: {type: categorical, choices: [1, 2, 3]}

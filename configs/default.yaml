@@ -47,6 +47,7 @@ training:
   scheduler: {factor: 0.5, patience: 3, min_lr: 1.0e-7}   # ReduceLROnPlateau on the monitored metric; null = off
   warmup_epochs: 0                # linear LR warm-up before the plateau scheduler takes over
   grad_clip: null                 # max gradient norm; null = no clipping
+  loss: {dice_weight: 1.0}        # BCE + dice_weight * (1 - soft Dice)
   early_stopping: {patience: 8, min_delta: 0.0}
   save_checkpoint: true           # keep the best epoch in models/<run_name>.pth
 
