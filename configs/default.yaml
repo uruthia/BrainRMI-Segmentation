@@ -24,6 +24,7 @@ data:
   limit: null                     # int: random subset of N slices per split (quick smoke runs)
   img_size: 256                   # 256 = native resolution of the dataset
   normalize: true                 # ImageNet mean/std of the encoder weights (skipped without pretrained weights)
+  context_slices: 0               # 2.5D input: k adjacent slices on each side as extra channels (0 = off)
   cache: true                     # keep the decoded slices in RAM (~0.8 GB for all splits at 256 px)
   num_workers: 2
   augment:                        # applied to the training split only

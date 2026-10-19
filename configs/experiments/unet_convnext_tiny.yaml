@@ -1,0 +1,7 @@
+# U-Net with a ConvNeXt-Tiny encoder (from timm).
+base: ../default.yaml
+
+model:
+  encoder: tu-convnext_tiny
+
+run_name: unet_convnext_tiny

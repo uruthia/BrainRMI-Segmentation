@@ -65,34 +65,66 @@ def select_samples(df: pd.DataFrame, n: int, seed: int = 0, tumor_only: bool = T
     return sorted(int(i) for i in picked)
 
 
-def load_slice(image_path: str | Path, mask_path: str | Path, img_size: int) -> tuple[np.ndarray, np.ndarray]:
+def neighbor_path(image_path: str | Path, offset: int) -> Path:
+    """Image `offset` slices away from `image_path` in the same patient folder ("<patient>_<n>.tif").
+
+    At the ends of the volume the nearest existing slice is used (edge replication).
+    """
+    path = Path(image_path)
+    stem, _, number = path.stem.rpartition("_")
+    n = int(number)
+    step = 1 if offset > 0 else -1
+    target = n + offset
+    while target != n and not path.with_name(f"{stem}_{target}{path.suffix}").is_file():
+        target -= step
+    return path.with_name(f"{stem}_{target}{path.suffix}")
+
+
+def _read_image(path: str | Path, img_size: int) -> np.ndarray:
+    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise FileNotFoundError(f"Could not read {path}")
+    if image.shape[:2] != (img_size, img_size):
+        image = cv2.resize(image, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
+    return image
+
+
+def load_slice(image_path: str | Path, mask_path: str | Path, img_size: int,
+               context: int = 0) -> tuple[np.ndarray, np.ndarray]:
     """One MRI slice and its mask, resized to img_size x img_size.
 
     OpenCV channel order (BGR) is kept, as in the original training. When resizing, both
     are resized bilinearly and the mask is binarised at half intensity.
-    Returns a uint8 image (H, W, 3) and a uint8 mask (H, W) with values {0, 1}.
+    With context = k > 0 (2.5D input), the slices n-k ... n+k of the same patient are stacked
+    along the channels, so the image has 3 * (2k + 1) channels; the mask is the one of slice n.
+    Returns a uint8 image (H, W, C) and a uint8 mask (H, W) with values {0, 1}.
     """
-    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    paths = [neighbor_path(image_path, o) if o else image_path for o in range(-context, context + 1)]
+    image = np.concatenate([_read_image(p, img_size) for p in paths], axis=2)
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-    if image is None or mask is None:
-        raise FileNotFoundError(f"Could not read {image_path} or {mask_path}")
-    if image.shape[:2] != (img_size, img_size):
-        size = (img_size, img_size)
-        image = cv2.resize(image, size, interpolation=cv2.INTER_LINEAR)
-        mask = cv2.resize(mask, size, interpolation=cv2.INTER_LINEAR)
+    if mask is None:
+        raise FileNotFoundError(f"Could not read {mask_path}")
+    if mask.shape != (img_size, img_size):
+        mask = cv2.resize(mask, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
     return image, (mask > 127).astype(np.uint8)
+
+
+def in_channels(cfg: dict) -> int:
+    """Input channels of the model: 3 (BGR), times the number of stacked slices with 2.5D input."""
+    return 3 * (2 * cfg["data"].get("context_slices", 0) + 1)
 
 
 def normalization(cfg: dict) -> tuple[tuple, tuple]:
     """Mean and std (per channel, for [0, 1] inputs) that the encoder weights were trained with.
 
     Without pretrained weights, or with data.normalize off, the image is only scaled to [0, 1].
+    With 2.5D input the values are repeated for every stacked slice.
     """
-    weights = cfg["model"]["encoder_weights"]
+    weights, repeat = cfg["model"]["encoder_weights"], in_channels(cfg) // 3
     if not cfg["data"]["normalize"] or weights is None:
-        return (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+        return (0.0,) * 3 * repeat, (1.0,) * 3 * repeat
     params = smp.encoders.get_preprocessing_params(cfg["model"]["encoder"], weights)
-    return tuple(params["mean"]), tuple(params["std"])
+    return tuple(params["mean"]) * repeat, tuple(params["std"]) * repeat
 
 
 def build_transforms(cfg: dict, train: bool) -> A.Compose:
@@ -122,33 +154,44 @@ def build_transforms(cfg: dict, train: bool) -> A.Compose:
 class BrainMRIDataset(Dataset):
     """MRI slices of one split.
 
-    Items are float tensors: the normalised image (3, H, W) and the mask (1, H, W) in {0, 1}.
+    Items are float tensors: the normalised image (C, H, W), C = 3 or 3 * (2k + 1) with 2.5D input,
+    and the mask (1, H, W) in {0, 1}.
     With cache=True every slice is decoded once, into tensors that DataLoader workers share.
     """
 
-    def __init__(self, df: pd.DataFrame, img_size: int, transform: A.Compose | None = None, cache: bool = False):
+    def __init__(self, df: pd.DataFrame, img_size: int, transform: A.Compose | None = None, cache: bool = False,
+                 context: int = 0):
         self.df = df.reset_index(drop=True)
         self.img_size = img_size
         self.transform = transform
+        self.context = context
         self._images = self._masks = None
         if cache and len(self.df):
-            pairs = [load_slice(i, m, img_size) for i, m in zip(self.df["image_path"], self.df["mask_path"])]
+            pairs = [load_slice(i, m, img_size, context) for i, m in zip(self.df["image_path"], self.df["mask_path"])]
             self._images = torch.from_numpy(np.stack([p[0] for p in pairs])).share_memory_()
             self._masks = torch.from_numpy(np.stack([p[1] for p in pairs])).share_memory_()
 
     def __len__(self) -> int:
         return len(self.df)
 
-    def raw(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
-        """The slice without augmentation or normalisation: uint8 BGR image and {0, 1} mask (for plots)."""
+    def _load(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
         if self._images is not None:
             # copies, so a transform that works in place cannot change the cache
             return self._images[idx].numpy().copy(), self._masks[idx].numpy().copy()
         row = self.df.iloc[idx]
-        return load_slice(row["image_path"], row["mask_path"], self.img_size)
+        return load_slice(row["image_path"], row["mask_path"], self.img_size, self.context)
+
+    def raw(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
+        """The slice without augmentation or normalisation: uint8 BGR image and {0, 1} mask (for plots).
+
+        With 2.5D input only the centre slice is returned.
+        """
+        image, mask = self._load(idx)
+        centre = 3 * self.context
+        return image[..., centre:centre + 3], mask
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
-        image, mask = self.raw(idx)
+        image, mask = self._load(idx)
         if self.transform is None:
             return torch.from_numpy(image).permute(2, 0, 1).float() / 255.0, torch.from_numpy(mask)[None].float()
         out = self.transform(image=image, mask=mask)
@@ -172,7 +215,8 @@ def seed_worker(worker_id: int) -> None:
 
 def build_dataset(cfg: dict, split: str, train: bool = False) -> BrainMRIDataset:
     d = cfg["data"]
-    return BrainMRIDataset(load_split(cfg, split), d["img_size"], build_transforms(cfg, train), cache=d["cache"])
+    return BrainMRIDataset(load_split(cfg, split), d["img_size"], build_transforms(cfg, train), cache=d["cache"],
+                           context=d.get("context_slices", 0))
 
 
 def build_loader(cfg: dict, split: str, train: bool = False) -> DataLoader:

@@ -10,6 +10,7 @@ import torch
 from torch import nn
 
 from .config import resolve_path
+from .data import in_channels
 from .utils import provenance
 
 
@@ -20,7 +21,7 @@ def build_model(cfg: dict, pretrained: bool = True) -> nn.Module:
         arch=m["arch"],
         encoder_name=m["encoder"],
         encoder_weights=m["encoder_weights"] if pretrained else None,
-        in_channels=3,
+        in_channels=in_channels(cfg),
         classes=1,
         activation=None,
     )
@@ -54,8 +55,8 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
 
     Accepts checkpoints written by save_checkpoint and the raw state_dicts saved by the
     original notebooks; the latter carry no config, so `cfg` must describe the model.
-    The architecture, the input size and normalisation, and the calibrated post-processing always
-    come from the checkpoint when it has them; other settings (paths, ...) come from `cfg` if given.
+    The architecture, the input (size, normalisation, 2.5D context) and the calibrated post-processing
+    always come from the checkpoint when it has them; other settings (paths, ...) come from `cfg` if given.
     """
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
     if "state_dict" in ckpt:
@@ -65,7 +66,8 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
         else:
             cfg = {**cfg, "model": saved["model"]}
             cfg["data"] = {**cfg["data"], "img_size": saved["data"]["img_size"],
-                           "normalize": saved["data"].get("normalize", False)}
+                           "normalize": saved["data"].get("normalize", False),
+                           "context_slices": saved["data"].get("context_slices", 0)}
             if "postprocess" in saved:
                 cfg["postprocess"] = saved["postprocess"]
     elif cfg is None:
@@ -79,7 +81,7 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
 
 @torch.no_grad()
 def predict_proba(model: nn.Module, image: torch.Tensor) -> np.ndarray:
-    """Tumor probability map (H, W) for one (3, H, W) image tensor."""
+    """Tumor probability map (H, W) for one (C, H, W) image tensor."""
     device = next(model.parameters()).device
     logits = model(image.unsqueeze(0).to(device))
     return torch.sigmoid(logits)[0, 0].cpu().numpy()

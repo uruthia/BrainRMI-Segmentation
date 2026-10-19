@@ -23,6 +23,25 @@ Test split: 17 patients, 523 slices, never used for training or for any choice. 
 
 Per-patient scores: `results/<model>/per_patient_test.csv`. Full report: `results/<model>/metrics_test.json`.
 
+## Improvements tested
+
+Same split and recipe, one training run each. ΔDice is the difference to U-Net ResNet34 on the same 17 test patients, with a 95% **paired** patient-level bootstrap interval: an interval that contains 0 means the difference is within noise.
+
+| Variant | Dice | ΔDice vs ResNet34 (95% CI) | Tumor-slice Dice | Verdict |
+|---|---|---|---|---|
+| U-Net ResNet34 (baseline) | 0.887 | – | 0.785 | – |
+| U-Net EfficientNet-B2 | 0.901 | +0.014 (−0.007, +0.030) | 0.769 | within noise |
+| ResNet34 + flip TTA | 0.895 | +0.008 (−0.000, +0.014) | 0.791 | within noise (borderline) |
+| **ResNet34 + EfficientNet-B2 ensemble, flip TTA** | **0.905** | **+0.018 (+0.003, +0.028)** | 0.791 | **better** |
+| ResNet34, 2.5D input (±1 slice) | 0.879 | −0.008 (−0.037, +0.016) | 0.768 | within noise |
+| U-Net++ ResNet34 | 0.882 | −0.005 (−0.038, +0.022) | 0.753 | within noise |
+| U-Net ConvNeXt-Tiny | 0.883 | −0.004 (−0.043, +0.025) | 0.795 | within noise |
+
+- Only the two-encoder TTA ensemble is clearly better; flip TTA alone gives a small, consistent gain that just touches 0.
+- 2.5D input, U-Net++ and ConvNeXt-Tiny do not help here. Retraining the same model also moves Dice by about ±0.01, so single runs cannot separate them.
+- TTA and ensembles reuse the trained checkpoints; their threshold and minimum area are calibrated again on the validation split.
+- Reproduce with `scripts/benchmark.sh` (~1 h on an Apple M-series GPU). Full table: `results/benchmark/comparison.md`; per-run reports: `results/benchmark/<run>/`.
+
 ## Quick start
 
 ```bash
@@ -58,6 +77,9 @@ python scripts/train.py --config configs/experiments/unet_resnet34.yaml         
 python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml       # test metrics and figures
 python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml --set gradcam.use_abs_gradients=true
 python scripts/grid_search.py --config configs/grid_search.yaml --dry-run        # hyper-parameter grid
+python scripts/ensemble.py --checkpoints models/unet_resnet34.pth --tta --name unet_resnet34_tta   # flip TTA / ensembles
+python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta       # paired bootstrap vs a baseline
+scripts/benchmark.sh                                                              # the improvements table below
 pytest
 ```
 
@@ -80,12 +102,12 @@ Runs log to W&B project `BrainTumor_segmentation` under your default entity. Put
 ## Repository layout
 
 ```
-configs/              default.yaml, experiments/ (the two models), grid_search.yaml
+configs/              default.yaml, experiments/ (final models and benchmark variants), grid_search.yaml
 data/                 README (download, license), splits/ (tracked), raw/ (dataset, not tracked)
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
-results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM
-scripts/              train, evaluate, gradcam, grid_search, check_data, reproduce.sh
+results/              eda/ figures; <run>/ history, calibration, metrics, predictions, Grad-CAM; benchmark/
+scripts/              train, evaluate, gradcam, ensemble, compare, grid_search, check_data, reproduce.sh, benchmark.sh
 src/brain_mri_seg/    the package
 tests/                pytest suite
 ```

@@ -52,7 +52,7 @@ class GradCAM:
 
     def __call__(self, image: torch.Tensor, use_positive_only: bool = True,
                  use_abs_gradients: bool = False, threshold: float = 0.5) -> tuple[np.ndarray, np.ndarray]:
-        """Heatmap for one (3, H, W) image. Returns (cam, prob), both (H, W) arrays in [0, 1].
+        """Heatmap for one (C, H, W) image. Returns (cam, prob), both (H, W) arrays in [0, 1].
 
         use_positive_only: explain the sum of the logits of the pixels predicted as tumor
             (sigmoid > threshold); falls back to all pixels when nothing is predicted.

@@ -97,6 +97,11 @@ def per_patient(counts: pd.DataFrame, patients) -> pd.DataFrame:
     return table.reset_index()
 
 
+def _patient_groups(counts: pd.DataFrame, patients) -> list[np.ndarray]:
+    """Row positions of every patient's slices."""
+    return [idx for _, idx in counts.groupby(pd.Index(list(patients))).indices.items()]
+
+
 def bootstrap_ci(counts: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
                  level: float = 0.95) -> dict[str, list[float]]:
     """Confidence intervals of every metric, resampling patients (not slices) with replacement.
@@ -105,7 +110,7 @@ def bootstrap_ci(counts: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
     """
     if n <= 0:
         return {}
-    groups = [idx for _, idx in counts.groupby(pd.Index(list(patients))).indices.items()]
+    groups = _patient_groups(counts, patients)
     rng = np.random.default_rng(seed)
     samples = []
     for _ in range(n):
@@ -114,3 +119,28 @@ def bootstrap_ci(counts: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
     samples = pd.DataFrame(samples)
     tail = (1 - level) / 2
     return {k: [float(samples[k].quantile(tail)), float(samples[k].quantile(1 - tail))] for k in samples}
+
+
+def paired_bootstrap(counts_a: pd.DataFrame, counts_b: pd.DataFrame, patients, n: int = 1000, seed: int = 0,
+                     level: float = 0.95) -> dict[str, dict]:
+    """Difference b - a of every metric, with a confidence interval from a paired patient-level bootstrap.
+
+    `counts_a` and `counts_b` are per-slice tables of two models on the same slices, in the same order.
+    Each resample draws patients once and scores both models on them, so the patient-to-patient
+    variation that both share cancels out. An interval that contains 0 means "within noise".
+    """
+    if len(counts_a) != len(counts_b):
+        raise ValueError("Both count tables must hold the same slices in the same order")
+    counts_a, counts_b = counts_a.reset_index(drop=True), counts_b.reset_index(drop=True)
+    observed = pd.Series(compute_metrics(counts_b)) - pd.Series(compute_metrics(counts_a))
+    groups = _patient_groups(counts_a, patients)
+    rng = np.random.default_rng(seed)
+    samples = []
+    for _ in range(n):
+        rows = np.concatenate([groups[i] for i in rng.integers(len(groups), size=len(groups))])
+        samples.append(pd.Series(compute_metrics(counts_b.iloc[rows])) - pd.Series(compute_metrics(counts_a.iloc[rows])))
+    samples = pd.DataFrame(samples)
+    tail = (1 - level) / 2
+    return {k: {"diff": float(observed[k]),
+                "ci95": [float(samples[k].quantile(tail)), float(samples[k].quantile(1 - tail))]}
+            for k in observed.index}
