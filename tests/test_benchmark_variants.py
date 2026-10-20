@@ -1,7 +1,6 @@
 import json
 from pathlib import Path
 
-import cv2
 import numpy as np
 import pandas as pd
 import pytest
@@ -10,58 +9,10 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from brain_mri_seg.compare import compare_runs, comparison_markdown, verdict
-from brain_mri_seg.data import BrainMRIDataset, build_loader, load_slice, neighbor_path, normalization
 from brain_mri_seg.evaluation import predict_split, run_ensemble_evaluation, run_evaluation
 from brain_mri_seg.metrics import paired_bootstrap
-from brain_mri_seg.models import build_model, checkpoint_path, load_checkpoint, save_checkpoint
+from brain_mri_seg.models import build_model, checkpoint_path, save_checkpoint
 from brain_mri_seg.training import run_training
-
-
-@pytest.fixture
-def volume(tmp_path):
-    """A fake patient folder with 3 slices; every pixel of slice n has value 10 * n."""
-    folder = tmp_path / "P1"
-    folder.mkdir()
-    for n in (1, 2, 3):
-        cv2.imwrite(str(folder / f"P1_{n}.tif"), np.full((8, 8, 3), 10 * n, np.uint8))
-        cv2.imwrite(str(folder / f"P1_{n}_mask.tif"), np.full((8, 8), 255 * (n == 2), np.uint8))
-    return folder
-
-
-def test_neighbor_path_clamps_at_the_volume_ends(volume):
-    assert neighbor_path(volume / "P1_2.tif", -1).name == "P1_1.tif"
-    assert neighbor_path(volume / "P1_1.tif", -1).name == "P1_1.tif"
-    assert neighbor_path(volume / "P1_3.tif", 2).name == "P1_3.tif"
-    assert neighbor_path(volume / "P1_1.tif", 2).name == "P1_3.tif"
-
-
-def test_load_slice_stacks_neighbours(volume):
-    image, mask = load_slice(volume / "P1_2.tif", volume / "P1_2_mask.tif", 8, context=1)
-    assert image.shape == (8, 8, 9)
-    assert image[0, 0].tolist() == [10] * 3 + [20] * 3 + [30] * 3  # slices 1, 2, 3
-    assert mask.all()
-    image, _ = load_slice(volume / "P1_1.tif", volume / "P1_1_mask.tif", 8, context=1)
-    assert image[0, 0].tolist() == [10] * 6 + [20] * 3  # slice 0 does not exist: slice 1 repeated
-
-    df = pd.DataFrame({"image_path": [str(volume / "P1_2.tif")], "mask_path": [str(volume / "P1_2_mask.tif")]})
-    dataset = BrainMRIDataset(df, 8, context=1, cache=True)
-    assert dataset[0][0].shape == (9, 8, 8)
-    assert dataset.raw(0)[0].shape == (8, 8, 3) and dataset.raw(0)[0].max() == 20  # centre slice for plots
-
-
-def test_2p5d_model_normalisation_and_checkpoint(cfg, tmp_path):
-    cfg["data"]["context_slices"] = 1
-    cfg["model"]["encoder_weights"] = "imagenet"  # only to check normalization(); the model is built without weights
-    mean, std = normalization(cfg)
-    assert len(mean) == len(std) == 9 and mean[:3] == mean[3:6]
-    model = build_model(cfg, pretrained=False).eval()
-    x = torch.rand(1, 9, 64, 64)
-    assert model(x).shape == (1, 1, 64, 64)
-    save_checkpoint(tmp_path / "m.pth", model, cfg, epoch=1, metrics={})
-    other = {**cfg, "data": {**cfg["data"], "context_slices": 0}}
-    loaded, loaded_cfg = load_checkpoint(tmp_path / "m.pth", other)
-    assert loaded_cfg["data"]["context_slices"] == 1
-    torch.testing.assert_close(loaded(x), model(x))
 
 
 def test_flip_tta_is_a_no_op_for_a_flip_equivariant_model():
@@ -138,8 +89,3 @@ def test_tta_ensemble_end_to_end(tiny_cfg):
     table = compare_runs(results, cfg["run_name"], ["ens"], n=10)
     assert len(table) == 2
 
-
-def test_2p5d_loader(data_cfg):
-    data_cfg["data"]["context_slices"] = 1
-    images, masks = next(iter(build_loader(data_cfg, "train", train=True)))  # augmentations on 9 channels
-    assert images.shape == (4, 9, 256, 256) and masks.shape == (4, 1, 256, 256)

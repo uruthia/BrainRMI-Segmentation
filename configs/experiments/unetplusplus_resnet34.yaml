@@ -1,5 +1,0 @@
-# U-Net++ (nested skip connections) with a ResNet34 encoder.
-base: ../default.yaml
-
-model:
-  arch: UnetPlusPlus

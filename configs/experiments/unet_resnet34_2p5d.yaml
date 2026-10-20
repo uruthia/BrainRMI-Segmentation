@@ -1,7 +1,0 @@
-# U-Net ResNet34 with 2.5D input: the slices above and below as 6 extra channels.
-base: ../default.yaml
-
-data:
-  context_slices: 1
-
-run_name: unet_resnet34_2p5d

@@ -20,8 +20,7 @@ python scripts/ensemble.py --checkpoints models/unet_resnet34.pth models/unet_ef
     --name ensemble_r34_b2_tta --set "${common[@]}"
 
 # new trainings
-trained=(unet_resnet34_2p5d unetplusplus_resnet34 unet_convnext_tiny attention_unet_resnet34 transunet_r50_vit_b16
-         unetr_vit_b16)
+trained=(attention_unet_resnet34 transunet_r50_vit_b16 unetr_vit_b16)
 for experiment in "${trained[@]}"; do
     config="configs/experiments/${experiment}.yaml"
     python scripts/train.py --config "$config" --set "${common[@]}"

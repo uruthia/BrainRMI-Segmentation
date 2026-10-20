@@ -16,11 +16,9 @@ def arch_cfg(cfg, request):
 
 
 @pytest.mark.parametrize("arch_cfg", ARCHS, indirect=True)
-@pytest.mark.parametrize("context", [0, 1])
-def test_forward_backward(arch_cfg, context):
-    arch_cfg["data"]["context_slices"] = context
+def test_forward_backward(arch_cfg):
     model = build_model(arch_cfg, pretrained=False)
-    logits = model(torch.rand(2, 3 * (2 * context + 1), 64, 64))
+    logits = model(torch.rand(2, 3, 64, 64))
     assert logits.shape == (2, 1, 64, 64)
     logits.mean().backward()
     assert all(p.grad is not None for p in model.parameters() if p.requires_grad)
@@ -48,14 +46,13 @@ def test_gradcam_default_layer(arch_cfg):
 @pytest.mark.parametrize("arch_cfg", ["TransUNet", "UNETR"], indirect=True)
 def test_vit_models_use_the_timm_normalisation(arch_cfg):
     arch_cfg["model"]["encoder_weights"] = "imagenet"
-    arch_cfg["data"]["context_slices"] = 1
-    assert normalization(arch_cfg) == ((0.5,) * 9, (0.5,) * 9)
+    assert normalization(arch_cfg) == ((0.5,) * 3, (0.5,) * 3)
 
 
 def test_inference_rejects_overrides_of_what_the_checkpoint_fixes(cfg, tmp_path):
     save_checkpoint(tmp_path / "m.pth", build_model(cfg, pretrained=False), cfg, epoch=1, metrics={})
     _, loaded_cfg, device = load_for_inference(tmp_path / "m.pth", overrides=["evaluation.bootstrap=5"])
     assert loaded_cfg["evaluation"]["bootstrap"] == 5 and str(device) == "cpu"
-    for override in ("data.context_slices=1", "data.img_size=128", "model.encoder=efficientnet-b2"):
+    for override in ("data.normalize=false", "data.img_size=128", "model.encoder=efficientnet-b2"):
         with pytest.raises(ValueError, match="checkpoint fixes"):
             load_for_inference(tmp_path / "m.pth", overrides=[override])

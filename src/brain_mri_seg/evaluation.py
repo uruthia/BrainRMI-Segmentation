@@ -107,7 +107,7 @@ def run_ensemble_evaluation(checkpoints: list[str | Path], name: str, tta: bool 
                             overrides: Iterable[str] = (), split: str | None = None) -> dict:
     """Average the probabilities of one or more checkpoints (optionally with flip TTA) and evaluate the result.
 
-    Each checkpoint reads the data with its own settings (normalisation, 2.5D input). The averaged
+    Each checkpoint reads the data with its own settings (normalisation). The averaged
     probabilities change, so the post-processing is calibrated again on cfg["calibration"]["split"],
     which must differ from the evaluated split. One checkpoint with tta=True gives "TTA only".
     Settings other than the models (paths, seed, evaluation, calibration grid) come from the first

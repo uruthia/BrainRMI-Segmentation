@@ -3,7 +3,7 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.14-ee4c2c.svg)](https://pytorch.org/)
 
-U-Net models with ImageNet-pretrained encoders (ResNet34, EfficientNet-B2) that segment lower-grade gliomas in brain MRI slices, with Grad-CAM to show where the models look. U-Net++, ConvNeXt, 2.5D input, TTA, ensembles, Attention U-Net, TransUNet and UNETR are benchmarked against them.
+U-Net models with ImageNet-pretrained encoders (ResNet34, EfficientNet-B2) that segment lower-grade gliomas in brain MRI slices, with Grad-CAM to show where the models look. TTA, ensembles, Attention U-Net, TransUNet and UNETR are benchmarked against them.
 
 <img width="761" height="256" alt="Project overview" src="https://github.com/user-attachments/assets/3d51314d-5264-48c5-becf-62ff78e9da00" />
 
@@ -33,16 +33,13 @@ Same split and recipe, one training run each. ΔDice is the difference to U-Net 
 | U-Net EfficientNet-B2 | 0.901 | +0.014 (−0.007, +0.030) | 0.769 | within noise |
 | ResNet34 + flip TTA | 0.895 | +0.008 (−0.000, +0.014) | 0.791 | within noise (borderline) |
 | **ResNet34 + EfficientNet-B2 ensemble, flip TTA** | **0.905** | **+0.018 (+0.003, +0.028)** | 0.791 | **better** |
-| ResNet34, 2.5D input (±1 slice) | 0.879 | −0.008 (−0.037, +0.016) | 0.768 | within noise |
-| U-Net++ ResNet34 | 0.882 | −0.005 (−0.038, +0.022) | 0.753 | within noise |
-| U-Net ConvNeXt-Tiny | 0.883 | −0.004 (−0.043, +0.025) | 0.795 | within noise |
 
 - Only the two-encoder TTA ensemble is clearly better; flip TTA alone gives a small, consistent gain that just touches 0.
-- 2.5D input, U-Net++ and ConvNeXt-Tiny do not help here. Retraining the same model also moves Dice by about ±0.01, so single runs cannot separate them.
+- Retraining the same model moves Dice by about ±0.01, so single runs cannot separate small differences.
 - TTA and ensembles reuse the trained checkpoints; their threshold and minimum area are calibrated again on the validation split.
-- Significance tests (`scripts/stat_tests.py`, one Dice per patient, 17 pairs): the Friedman test over the 7 runs gives p = 0.04, but against the baseline no run survives Holm correction. The ensemble gains +0.019 in mean patient Dice (95% CI −0.001, +0.051; 11 of 17 patients better, Wilcoxon p = 0.10). Pooled Dice, as in the table, weights large tumors more than the patient mean does. With 17 patients the power is low: "not significant" does not mean "equal". Full tables: `results/benchmark/stat_tests.md`.
-- Attention U-Net (ResNet34), TransUNet (R50-ViT-B/16) and UNETR (ViT-B/16) are in `scripts/benchmark.sh` but not trained yet: no results, and the committed `comparison.*` / `stat_tests.*` cover only the 7 runs above.
-- Reproduce with `scripts/benchmark.sh` (~1 h on an Apple M-series GPU before the three models above, which add several hours). Full table: `results/benchmark/comparison.md`; per-run reports: `results/benchmark/<run>/` (metrics and per-slice counts; trained variants also their history and curves, TTA and ensembles their re-calibration).
+- Significance tests (`scripts/stat_tests.py`, one Dice per patient, 17 pairs): the Friedman test over the 4 runs gives p = 0.31, and against the baseline no run survives Holm correction. The ensemble gains +0.019 in mean patient Dice (95% CI −0.001, +0.051; 11 of 17 patients better, Wilcoxon p = 0.10). Pooled Dice, as in the table, weights large tumors more than the patient mean does. With 17 patients the power is low: "not significant" does not mean "equal". Full tables: `results/benchmark/stat_tests.md`.
+- Attention U-Net (ResNet34), TransUNet (R50-ViT-B/16) and UNETR (ViT-B/16) are in `scripts/benchmark.sh` but not trained yet: no results, and the committed `comparison.*` / `stat_tests.*` cover only the 4 runs above.
+- Reproduce with `scripts/benchmark.sh` (the three models above take several hours on an Apple M-series GPU). Full table: `results/benchmark/comparison.md`; per-run reports: `results/benchmark/<run>/` (metrics and per-slice counts; trained variants also their history and curves, TTA and ensembles their re-calibration).
 
 ## Quick start
 
@@ -66,7 +63,7 @@ Without [uv](https://docs.astral.sh/uv/): Python 3.12 and `pip install -e ".[dev
 
 - **Data**: [LGG MRI Segmentation](https://www.kaggle.com/datasets/mateuszbuda/lgg-mri-segmentation), 110 patients, 3929 slices of 256 × 256 px, split by patient (77 / 16 / 17). The training split is balanced between tumor and non-tumor slices.
 - **Input**: native 256 px, normalised with the ImageNet mean and std of the encoder. Training augmentation: rotation, shift/scale, horizontal flip, brightness/contrast.
-- **Model**: U-Net from [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch), ResNet34 or EfficientNet-B2 encoder for the final models; U-Net++ and a ConvNeXt-Tiny encoder in the benchmark.
+- **Model**: U-Net from [segmentation_models_pytorch](https://github.com/qubvel-org/segmentation_models.pytorch), ResNet34 or EfficientNet-B2 encoder.
 - **Other architectures** (`src/brain_mri_seg/custom_models.py`, `model.arch`):
   - Attention U-Net: the ResNet34 U-Net with attention gates on the skips (Oktay et al. 2018).
   - TransUNet: R50-ViT-B/16 hybrid encoder (Chen et al. 2021).
@@ -101,7 +98,7 @@ pytest
 
 Runs log to W&B project `BrainTumor_segmentation` under your default entity. Copy `.env.example` to `.env` (ignored by git) and fill in `WANDB_API_KEY`, or run `wandb login`. Without a key, runs are logged offline (`wandb sync` uploads them later); `--set wandb.mode=disabled` turns logging off.
 
-Runs are grouped by model family (`model.arch`: `Unet`, `UnetPlusPlus`, `AttentionUnet`, `TransUNet`, `UNETR`). Inside a group, the final runs have job type `train`, and the Optuna trials have job type `optuna` and the `optuna` tag. Set `wandb.group` to override the group.
+Runs are grouped by model family (`model.arch`: `Unet`, `AttentionUnet`, `TransUNet`, `UNETR`). Inside a group, the final runs have job type `train`, and the Optuna trials have job type `optuna` and the `optuna` tag. Set `wandb.group` to override the group.
 
 ## Reproducibility
 

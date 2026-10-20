@@ -1,6 +1,6 @@
 """Compare evaluated runs with a baseline on the same test slices (paired patient-level bootstrap).
 
-    python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta unet_resnet34_2p5d \\
+    python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta ensemble_r34_b2_tta \\
         --set paths.results_dir=results/benchmark
 
 Needs <results_dir>/<run>/per_slice_test.csv (written by evaluate.py and ensemble.py).
