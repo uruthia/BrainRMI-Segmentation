@@ -34,3 +34,6 @@ wandb/
 .DS_Store
 .idea/
 .vscode/
+
+# Optuna searches (study.db, trial folders)
+results/optuna/
