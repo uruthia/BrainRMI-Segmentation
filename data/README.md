@@ -41,7 +41,14 @@ Patient-level: every patient is in exactly one split.
 - **val**, **test**: every slice of their patients.
 - Columns: `patient`, `image_path` and `mask_path` (relative to `paths.data_root`), `slice_num`, `diagnosis` (1 = the mask has tumor), `patient_clean`, then the per-patient columns of `data.csv`.
 
-The CSVs are the reference split; the code that drew it was not kept, so it cannot be regenerated.
+The CSVs are the reference split. The code that drew it was not kept, so the exact split cannot be regenerated.
+
+`scripts/make_splits.py` builds a new split with the same rules (patient-level, 77/16/17 patients, balanced train) from `data/raw/`. It draws different patients, and it keeps the missing values of `data.csv` as empty cells, while the reference CSVs have them filled in. It writes to `data/splits_new/` (not tracked), so the reference CSVs stay untouched:
+
+```bash
+python scripts/make_splits.py                       # --set seed=N for another draw
+python scripts/train.py --config configs/experiments/unet_resnet34.yaml --set paths.splits_dir=data/splits_new
+```
 
 ## License
 
