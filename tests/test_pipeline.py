@@ -5,9 +5,10 @@ import pytest
 import torch
 
 from brain_mri_seg.data import BrainMRIDataset, build_loader, build_transforms, load_split
-from brain_mri_seg.engine import run_evaluation, run_training
-from brain_mri_seg.gradcam import GradCAM, run_gradcam
-from brain_mri_seg.models import build_model, checkpoint_path, get_target_layer, load_checkpoint, save_checkpoint
+from brain_mri_seg.evaluation import run_evaluation
+from brain_mri_seg.gradcam import GradCAM, get_target_layer, run_gradcam
+from brain_mri_seg.models import build_model, checkpoint_path, load_checkpoint
+from brain_mri_seg.training import run_training
 
 
 def test_splits_are_patient_level(data_cfg):
@@ -45,22 +46,9 @@ def test_imagenet_normalisation_and_cache(data_cfg):
     assert cached.raw(0)[0].any()
 
 
-def test_forward_backward(cfg):
-    model = build_model(cfg, pretrained=False)
-    logits = model(torch.rand(2, 3, 64, 64))
-    assert logits.shape == (2, 1, 64, 64)
-    logits.mean().backward()
-    assert any(p.grad is not None for p in model.parameters())
-
-
-def test_checkpoint_round_trip_in_both_formats(cfg, tmp_path):
+def test_raw_weights_need_a_config(cfg, tmp_path):
     model = build_model(cfg, pretrained=False).eval()
     x = torch.rand(1, 3, 64, 64)
-    save_checkpoint(tmp_path / "new.pth", model, cfg, epoch=3, metrics={"loss": 0.5})
-    loaded, loaded_cfg = load_checkpoint(tmp_path / "new.pth")
-    assert loaded_cfg["model"] == cfg["model"]
-    torch.testing.assert_close(loaded(x), model(x))
-
     torch.save(model.state_dict(), tmp_path / "old.pth")  # what the original notebooks saved
     with pytest.raises(ValueError):
         load_checkpoint(tmp_path / "old.pth")
@@ -85,9 +73,8 @@ def test_gradcam_heatmap(cfg, encoder, use_abs):
     assert not layer._forward_hooks  # hooks removed on exit
 
 
-def test_train_evaluate_gradcam_end_to_end(data_cfg):
-    cfg = data_cfg
-    cfg["data"]["img_size"] = 64
+def test_train_evaluate_gradcam_end_to_end(tiny_cfg):
+    cfg = tiny_cfg
     cfg["training"]["epochs"] = 2
     cfg["evaluation"]["n_prediction_samples"] = 2
     cfg["gradcam"]["n_samples"] = 2

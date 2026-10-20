@@ -1,0 +1,7 @@
+# TransUNet (Chen et al. 2021): ResNet50 + ViT-B/16 hybrid encoder (ImageNet-21k weights from timm).
+# Transformer recipe in _vit.yaml.
+base: _vit.yaml
+
+model:
+  arch: TransUNet
+  encoder: r50_vit_b16              # label only: the backbone is fixed by the architecture

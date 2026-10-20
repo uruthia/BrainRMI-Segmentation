@@ -1,13 +1,11 @@
-"""Training, calibration and evaluation loops."""
+"""Training loop, with early stopping and the calibration of the post-processing on the validation split."""
 
 from __future__ import annotations
 
-import json
 import math
-from pathlib import Path
-from typing import Iterable
+import warnings
+from typing import Callable
 
-import numpy as np
 import pandas as pd
 import torch
 from torch import nn
@@ -16,12 +14,15 @@ from tqdm.auto import tqdm
 
 from . import visualization as viz
 from .calibration import best_postprocess, sweep
-from .config import apply_overrides, display_path, resolve_path, save_config
-from .data import build_loader, select_samples
-from .losses import BCEDiceLoss
-from .metrics import SegmentationMeter, binarize, bootstrap_ci, compute_metrics, per_patient
-from .models import build_model, checkpoint_path, load_checkpoint, save_checkpoint
-from .utils import get_device, init_wandb, provenance, seed_everything
+from .config import save_config
+from .data import build_loader
+from .evaluation import predict_split
+from .losses import build_loss
+from .metrics import SegmentationMeter
+from .models import build_model, checkpoint_path, save_checkpoint
+from .results import run_dir
+from .tracking import init_wandb
+from .utils import get_device, seed_everything
 
 
 class EarlyStopping:
@@ -87,21 +88,6 @@ def evaluate(model, loader, loss_fn, device, threshold=0.5) -> dict:
     return _run_epoch(model, loader, loss_fn, device, threshold, desc="eval")
 
 
-@torch.no_grad()
-def predict_split(model, loader, device, loss_fn=None) -> tuple[np.ndarray, np.ndarray, float | None]:
-    """Probabilities (N, H, W, float16) and masks (N, H, W, bool) of a whole split, in loader order, plus the mean loss."""
-    model.eval()
-    probs, masks, total_loss = [], [], 0.0
-    for images, target in tqdm(loader, desc="predict", leave=False):
-        logits = model(images.to(device))
-        if loss_fn is not None:
-            total_loss += loss_fn(logits, target.to(device)).item() * len(images)
-        probs.append(torch.sigmoid(logits)[:, 0].half().cpu().numpy())
-        masks.append(target[:, 0].bool().numpy())
-    loss = total_loss / len(loader.dataset) if loss_fn is not None else None
-    return np.concatenate(probs), np.concatenate(masks), loss
-
-
 def run_calibration(model, cfg: dict, device, loader=None) -> tuple[dict, pd.DataFrame]:
     """Threshold and minimum area with the best Dice on cfg["calibration"]["split"] (validation by default)."""
     c = cfg["calibration"]
@@ -111,12 +97,14 @@ def run_calibration(model, cfg: dict, device, loader=None) -> tuple[dict, pd.Dat
     return best_postprocess(table, "dice"), table
 
 
-def run_training(cfg: dict) -> dict:
+def run_training(cfg: dict, on_epoch: Callable[[int, dict], None] | None = None) -> dict:
     """Train one model as described by `cfg`. Returns the metrics of the best epoch.
 
     The best epoch is the one with the best training.monitor value on the validation split.
     Writes results/<run_name>/{config.yaml, history.csv, curves.png, calibration.csv} and, if
     training.save_checkpoint, the best epoch to models/<run_name>.pth.
+    `on_epoch(epoch, val_metrics)` is called after every epoch; an exception it raises (e.g. to prune a
+    hyper-parameter search trial) ends the training.
     """
     seed_everything(cfg["seed"])
     device = get_device(cfg["device"])
@@ -124,7 +112,7 @@ def run_training(cfg: dict) -> dict:
     monitor = tcfg["monitor"]
     train_loader = build_loader(cfg, "train", train=True)
     val_loader = build_loader(cfg, "val")
-    out_dir = resolve_path(cfg["paths"]["results_dir"]) / cfg["run_name"]
+    out_dir = run_dir(cfg)
     save_config(cfg, out_dir / "config.yaml")  # after the data loaded, so a failed start leaves nothing behind
     model = build_model(cfg).to(device)
     optimizer = build_optimizer(model, tcfg)
@@ -133,12 +121,12 @@ def run_training(cfg: dict) -> dict:
     plateau = (ReduceLROnPlateau(optimizer, mode=monitor["mode"], **tcfg["scheduler"])
                if tcfg["scheduler"] else None)
     stopper = EarlyStopping(**tcfg["early_stopping"], mode=monitor["mode"])
-    loss_fn = BCEDiceLoss()
+    loss_fn = build_loss(tcfg)
     threshold = cfg["postprocess"]["threshold"]
     print(f"{cfg['run_name']}: {len(train_loader.dataset)} train / {len(val_loader.dataset)} val slices on {device}")
 
     history, best, best_state = [], {}, None
-    with init_wandb(cfg, job_type="train") as run:
+    with init_wandb(cfg) as run:
         for epoch in range(1, tcfg["epochs"] + 1):
             train_m = train_one_epoch(model, train_loader, loss_fn, optimizer, device, threshold, tcfg["grad_clip"])
             val_m = evaluate(model, val_loader, loss_fn, device, threshold)
@@ -154,6 +142,8 @@ def run_training(cfg: dict) -> dict:
                   f"val dice {val_m['dice']:.4f}  val iou {val_m['iou']:.4f}  lr {row['lr']:.1e}")
 
             value = val_m[monitor["metric"]]
+            if on_epoch is not None:
+                on_epoch(epoch, val_m)
             if stopper.step(value):
                 best = row
                 best_state = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
@@ -178,58 +168,12 @@ def run_training(cfg: dict) -> dict:
                 best_val = {k[4:]: v for k, v in best.items() if k.startswith("val_")}
                 save_checkpoint(checkpoint_path(cfg), model, cfg, best["epoch"], best_val)
             save_config(cfg, out_dir / "config.yaml")
+        if best_state is None:
+            warnings.warn(f"val {monitor['metric']} never improved (NaN on every epoch?): no checkpoint, "
+                          "no calibration. With data.limit, the validation subset may lack tumor or empty slices.")
         run.summary.update({f"best_{k}": v for k, v in best.items()})
 
     history = pd.DataFrame(history)
     history.to_csv(out_dir / "history.csv", index=False)
     viz.save_figure(viz.plot_history(history, **monitor), out_dir / "curves.png")
     return {"run_name": cfg["run_name"], **best}
-
-
-def run_evaluation(checkpoint: str | Path | None = None, cfg: dict | None = None,
-                   overrides: Iterable[str] = (), split: str | None = None) -> dict:
-    """Metrics of a checkpoint on one split, with patient-level bootstrap intervals and a few prediction figures.
-
-    Writes results/<run_name>/{metrics_<split>.json, per_patient_<split>.csv, predictions/*.png}.
-    The checkpoint defaults to models/<run_name>.pth of `cfg`; its calibrated post-processing is used.
-    """
-    checkpoint = checkpoint or checkpoint_path(cfg)
-    model, cfg = load_checkpoint(checkpoint, cfg)
-    cfg = apply_overrides(cfg, overrides)
-    device = get_device(cfg["device"])
-    model.to(device)
-    split = split or cfg["evaluation"]["split"]
-    pp = cfg["postprocess"]
-
-    loader = build_loader(cfg, split)
-    dataset = loader.dataset
-    probs, masks, loss = predict_split(model, loader, device, BCEDiceLoss())
-    preds = binarize(probs, pp["threshold"], pp["min_area"])
-    meter = SegmentationMeter()
-    meter.update(preds, masks)
-    counts, patients = meter.per_slice(), dataset.df["patient"]
-
-    out_dir = resolve_path(cfg["paths"]["results_dir"]) / cfg["run_name"]
-    out_dir.mkdir(parents=True, exist_ok=True)
-    per_patient(counts, patients).to_csv(out_dir / f"per_patient_{split}.csv", index=False)
-    report = {
-        "checkpoint": display_path(checkpoint),
-        "split": split,
-        "slices": len(dataset),
-        "patients": int(patients.nunique()),
-        "postprocess": {"threshold": pp["threshold"], "min_area": pp["min_area"]},
-        "loss": loss,
-        **compute_metrics(counts),
-        "ci95": bootstrap_ci(counts, patients, n=cfg["evaluation"]["bootstrap"], seed=cfg["seed"]),
-        "provenance": provenance(device),
-    }
-    (out_dir / f"metrics_{split}.json").write_text(json.dumps(report, indent=2))
-
-    for idx in select_samples(dataset.df, cfg["evaluation"]["n_prediction_samples"], seed=cfg["seed"]):
-        row = dataset.df.iloc[idx]
-        image, mask = dataset.raw(idx)
-        name = f"{row['patient']}_{row['slice_num']}"
-        fig = viz.plot_prediction(image, mask, probs[idx].astype(np.float32), preds[idx],
-                                  title=f"{cfg['run_name']} | {name}")
-        viz.save_figure(fig, out_dir / "predictions" / f"{name}.png")
-    return report

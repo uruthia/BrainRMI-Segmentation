@@ -1,4 +1,9 @@
-"""Brain MRI tumor segmentation (LGG dataset) with U-Net models and Grad-CAM."""
+"""Brain MRI tumor segmentation (LGG dataset): U-Net variants, Attention U-Net, TransUNet and UNETR, with Grad-CAM.
+
+Modules: config (YAML configs), data, models / custom_models, losses, training, evaluation, calibration, metrics,
+results (output folders, per-slice tables), compare / stats (paired comparison of runs), search (Optuna),
+gradcam, visualization / eda (figures), tracking (provenance, W&B), utils (seeds, device), cli (scripts).
+"""
 
 import os
 

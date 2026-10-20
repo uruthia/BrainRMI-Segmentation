@@ -10,11 +10,13 @@ import cv2
 import numpy as np
 import pandas as pd
 import segmentation_models_pytorch as smp
+import timm
 import torch
 from albumentations.pytorch import ToTensorV2
 from torch.utils.data import DataLoader, Dataset
 
 from .config import resolve_path
+from .custom_models import VIT_WEIGHTS
 
 
 def data_root(cfg: dict) -> Path:
@@ -43,26 +45,21 @@ def load_split(cfg: dict, split: str) -> pd.DataFrame:
     return df
 
 
-def discover_slices(root: str | Path) -> pd.DataFrame:
-    """Every image/mask pair in the dataset folder, with the patient id and whether the mask has tumor."""
-    rows = []
-    for mask_path in sorted(Path(root).glob("*/*_mask.tif")):
-        mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-        rows.append({
-            "patient": mask_path.parent.name,
-            "image_path": str(mask_path.with_name(mask_path.name.replace("_mask.tif", ".tif"))),
-            "mask_path": str(mask_path),
-            "has_tumor": bool(mask.max() > 0),
-        })
-    return pd.DataFrame(rows)
-
-
 def select_samples(df: pd.DataFrame, n: int, seed: int = 0, tumor_only: bool = True) -> list[int]:
     """Row indices of `n` random slices, by default only slices whose mask contains tumor."""
     candidates = df.index[df["diagnosis"] == 1] if tumor_only else df.index
     rng = np.random.default_rng(seed)
     picked = rng.choice(candidates, size=min(n, len(candidates)), replace=False)
     return sorted(int(i) for i in picked)
+
+
+def _read_image(path: str | Path, img_size: int) -> np.ndarray:
+    image = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise FileNotFoundError(f"Could not read {path}")
+    if image.shape[:2] != (img_size, img_size):
+        image = cv2.resize(image, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
+    return image
 
 
 def load_slice(image_path: str | Path, mask_path: str | Path, img_size: int) -> tuple[np.ndarray, np.ndarray]:
@@ -72,25 +69,27 @@ def load_slice(image_path: str | Path, mask_path: str | Path, img_size: int) -> 
     are resized bilinearly and the mask is binarised at half intensity.
     Returns a uint8 image (H, W, 3) and a uint8 mask (H, W) with values {0, 1}.
     """
-    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    image = _read_image(image_path, img_size)
     mask = cv2.imread(str(mask_path), cv2.IMREAD_GRAYSCALE)
-    if image is None or mask is None:
-        raise FileNotFoundError(f"Could not read {image_path} or {mask_path}")
-    if image.shape[:2] != (img_size, img_size):
-        size = (img_size, img_size)
-        image = cv2.resize(image, size, interpolation=cv2.INTER_LINEAR)
-        mask = cv2.resize(mask, size, interpolation=cv2.INTER_LINEAR)
+    if mask is None:
+        raise FileNotFoundError(f"Could not read {mask_path}")
+    if mask.shape != (img_size, img_size):
+        mask = cv2.resize(mask, (img_size, img_size), interpolation=cv2.INTER_LINEAR)
     return image, (mask > 127).astype(np.uint8)
 
 
 def normalization(cfg: dict) -> tuple[tuple, tuple]:
-    """Mean and std (per channel, for [0, 1] inputs) that the encoder weights were trained with.
+    """Mean and std (per channel, for [0, 1] inputs) that the encoder weights were trained with
+    (from smp for its encoders, from timm for the ViT of TransUNet and UNETR).
 
     Without pretrained weights, or with data.normalize off, the image is only scaled to [0, 1].
     """
     weights = cfg["model"]["encoder_weights"]
     if not cfg["data"]["normalize"] or weights is None:
-        return (0.0, 0.0, 0.0), (1.0, 1.0, 1.0)
+        return (0.0,) * 3, (1.0,) * 3
+    if cfg["model"]["arch"] in VIT_WEIGHTS:
+        pretrained_cfg = timm.models.get_pretrained_cfg(VIT_WEIGHTS[cfg["model"]["arch"]])
+        return tuple(pretrained_cfg.mean), tuple(pretrained_cfg.std)
     params = smp.encoders.get_preprocessing_params(cfg["model"]["encoder"], weights)
     return tuple(params["mean"]), tuple(params["std"])
 
@@ -139,16 +138,19 @@ class BrainMRIDataset(Dataset):
     def __len__(self) -> int:
         return len(self.df)
 
-    def raw(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
-        """The slice without augmentation or normalisation: uint8 BGR image and {0, 1} mask (for plots)."""
+    def _load(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
         if self._images is not None:
             # copies, so a transform that works in place cannot change the cache
             return self._images[idx].numpy().copy(), self._masks[idx].numpy().copy()
         row = self.df.iloc[idx]
         return load_slice(row["image_path"], row["mask_path"], self.img_size)
 
+    def raw(self, idx: int) -> tuple[np.ndarray, np.ndarray]:
+        """The slice without augmentation or normalisation: uint8 BGR image and {0, 1} mask (for plots)."""
+        return self._load(idx)
+
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
-        image, mask = self.raw(idx)
+        image, mask = self._load(idx)
         if self.transform is None:
             return torch.from_numpy(image).permute(2, 0, 1).float() / 255.0, torch.from_numpy(mask)[None].float()
         out = self.transform(image=image, mask=mask)

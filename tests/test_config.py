@@ -1,6 +1,6 @@
 import pytest
 
-from brain_mri_seg.config import expand_grid, load_config, parse_value, project_root, resolve_path
+from brain_mri_seg.config import load_config, parse_value, project_root, resolve_path
 
 
 def test_experiment_inherits_defaults():
@@ -41,14 +41,33 @@ def test_default_run_name_follows_the_model():
     assert load_config("configs/default.yaml", ["model.encoder=efficientnet-b2"])["run_name"] == "unet_efficientnet_b2"
 
 
-def test_grid_expands_to_32_distinct_runs():
-    runs = expand_grid(load_config("configs/grid_search.yaml"))
-    assert len(runs) == 32
-    assert len({r["run_name"] for r in runs}) == 32
-    assert runs[0]["run_name"] == "grid_resnet34_batch_size8_lr0.001_SGD"
-    assert all("grid" not in r and r["training"]["epochs"] == 8 and not r["calibration"]["enabled"] for r in runs)
-    optimizers = {r["training"]["optimizer"].get("label", r["training"]["optimizer"]["name"]) for r in runs}
-    assert optimizers == {"SGD", "SGD_Momentum", "RMSprop", "Adam"}
+def _experiment(tmp_path, body: str):
+    path = tmp_path / "experiment.yaml"
+    path.write_text(f"base: {resolve_path('configs/default.yaml')}\n{body}")
+    return path
+
+
+def test_typo_in_a_config_file_is_rejected(tmp_path):
+    with pytest.raises(KeyError, match="'traning'"):
+        load_config(_experiment(tmp_path, "traning: {lr: 3.0e-4}\n"))
+    with pytest.raises(KeyError, match="training.learning_rate"):
+        load_config(_experiment(tmp_path, "training: {learning_rate: 3.0e-4}\n"))
+    # optimizer arguments are free, and a block that defaults to a dict may be switched off
+    body = "training: {optimizer: {name: SGD, params: {momentum: 0.9}}, scheduler: null}\n"
+    cfg = load_config(_experiment(tmp_path, body))
+    assert cfg["training"]["optimizer"]["params"] == {"momentum": 0.9} and cfg["training"]["scheduler"] is None
+
+
+def test_every_experiment_loads():
+    for path in sorted(resolve_path("configs/experiments").glob("*.yaml")):
+        load_config(path)
+
+
+def test_circular_base_is_an_error(tmp_path):
+    (tmp_path / "a.yaml").write_text("base: b.yaml\n")
+    (tmp_path / "b.yaml").write_text("base: a.yaml\n")
+    with pytest.raises(ValueError, match="Circular"):
+        load_config(tmp_path / "a.yaml")
 
 
 def test_paths_are_relative_to_the_repo(tmp_path):

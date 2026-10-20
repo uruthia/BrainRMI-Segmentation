@@ -1,25 +1,34 @@
-"""Model construction, checkpoints and the default Grad-CAM layer."""
+"""Model construction and checkpoints."""
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
+from typing import Iterable
 
-import numpy as np
 import segmentation_models_pytorch as smp
 import torch
 from torch import nn
 
-from .config import resolve_path
-from .utils import provenance
+from .config import apply_overrides, resolve_path
+from .custom_models import AttentionUnet, TransUNet, UNETR
+from .tracking import provenance
+from .utils import get_device
 
 
 def build_model(cfg: dict, pretrained: bool = True) -> nn.Module:
-    """U-Net (or any smp architecture) with one output channel of raw logits."""
+    """Any smp architecture, AttentionUnet, TransUNet or UNETR, with one output channel of raw logits."""
     m = cfg["model"]
+    weights = m["encoder_weights"] if pretrained else None
+    if m["arch"] == "AttentionUnet":
+        return AttentionUnet(m["encoder"], weights, classes=1)
+    if m["arch"] in ("TransUNet", "UNETR"):  # timm ViT encoders; model.encoder is only a label
+        vit_model = {"TransUNet": TransUNet, "UNETR": UNETR}[m["arch"]]
+        return vit_model(classes=1, img_size=cfg["data"]["img_size"], pretrained=weights is not None)
     return smp.create_model(
         arch=m["arch"],
         encoder_name=m["encoder"],
-        encoder_weights=m["encoder_weights"] if pretrained else None,
+        encoder_weights=weights,
         in_channels=3,
         classes=1,
         activation=None,
@@ -54,10 +63,11 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
 
     Accepts checkpoints written by save_checkpoint and the raw state_dicts saved by the
     original notebooks; the latter carry no config, so `cfg` must describe the model.
-    The architecture, the input size and normalisation, and the calibrated post-processing always
-    come from the checkpoint when it has them; other settings (paths, ...) come from `cfg` if given.
+    The architecture, the input (size, normalisation) and the calibrated post-processing
+    always come from the checkpoint when it has them; other settings (paths, ...) come from `cfg` if given.
     """
     ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    cfg = copy.deepcopy(cfg)  # never change the caller's config
     if "state_dict" in ckpt:
         state_dict, saved = ckpt["state_dict"], ckpt["config"]
         if cfg is None:
@@ -77,21 +87,25 @@ def load_checkpoint(path: str | Path, cfg: dict | None = None, device: str | tor
     return model.to(device).eval(), cfg
 
 
-@torch.no_grad()
-def predict_proba(model: nn.Module, image: torch.Tensor) -> np.ndarray:
-    """Tumor probability map (H, W) for one (3, H, W) image tensor."""
-    device = next(model.parameters()).device
-    logits = model(image.unsqueeze(0).to(device))
-    return torch.sigmoid(logits)[0, 0].cpu().numpy()
+def _model_settings(cfg: dict) -> tuple:
+    """What the weights of a checkpoint were trained for: the architecture and the input."""
+    d = cfg["data"]
+    return copy.deepcopy(cfg["model"]), d["img_size"], d.get("normalize", False)
 
 
-def get_target_layer(model: nn.Module, spec: str = "auto") -> nn.Module:
-    """Layer whose activations Grad-CAM explains: the last encoder block, or any module path."""
-    if spec != "auto":
-        return model.get_submodule(spec)
-    encoder = model.encoder
-    if hasattr(encoder, "layer4"):  # ResNet encoders
-        return encoder.layer4[-1]
-    if hasattr(encoder, "_blocks"):  # EfficientNet encoders
-        return encoder._blocks[-1]
-    raise ValueError(f"No default Grad-CAM layer for {type(encoder).__name__}: set gradcam.target_layer.")
+def load_for_inference(checkpoint: str | Path, cfg: dict | None = None,
+                       overrides: Iterable[str] = ()) -> tuple[nn.Module, dict, torch.device]:
+    """load_checkpoint, then the command-line overrides, then the model moved to cfg["device"].
+    Returns (model in eval mode, config, device).
+
+    Overrides of the architecture or the input (model.*, data.img_size/normalize) are an
+    error: the model is already built from the checkpoint and would not match.
+    """
+    model, cfg = load_checkpoint(checkpoint, cfg)
+    fixed = _model_settings(cfg)
+    cfg = apply_overrides(cfg, overrides)
+    if _model_settings(cfg) != fixed:
+        raise ValueError("The checkpoint fixes model.* and data.img_size/normalize: "
+                         "do not override them at inference.")
+    device = get_device(cfg["device"])
+    return model.to(device), cfg, device

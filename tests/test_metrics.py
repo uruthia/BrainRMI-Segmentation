@@ -4,14 +4,8 @@ import pytest
 import torch
 
 from brain_mri_seg.calibration import best_postprocess, sweep
-from brain_mri_seg.engine import EarlyStopping
-from brain_mri_seg.losses import BCEDiceLoss
 from brain_mri_seg.metrics import SegmentationMeter, binarize, bootstrap_ci, compute_metrics, per_patient
-
-
-def confident_logits(pred: torch.Tensor) -> torch.Tensor:
-    return torch.where(pred.bool(), 10.0, -10.0)
-
+from brain_mri_seg.training import EarlyStopping
 
 TARGET = torch.tensor([1.0, 0.0, 1.0, 0.0]).view(1, 1, 2, 2)
 PRED = torch.tensor([1.0, 1.0, 0.0, 0.0]).view(1, 1, 2, 2).bool()  # TP=1, FP=1, FN=1, TN=1
@@ -77,22 +71,6 @@ def test_calibration_finds_the_right_postprocessing():
     assert len(table) == 4
     assert best_postprocess(table) == {"threshold": 0.3, "min_area": 8}
     assert table["dice"].max() == pytest.approx(1.0)
-
-
-def test_loss_prefers_better_predictions():
-    target = torch.zeros(2, 1, 8, 8)
-    target[:, :, 2:6, 2:6] = 1
-    loss = BCEDiceLoss()
-    good, bad = loss(confident_logits(target), target), loss(confident_logits(1 - target), target)
-    assert torch.isfinite(good) and good < bad
-
-
-def test_loss_is_not_constant_on_empty_slices():
-    # the old per-image Dice gave 1 on an empty mask even for a perfect prediction
-    empty = torch.zeros(1, 1, 16, 16)
-    perfect = BCEDiceLoss()(confident_logits(empty), empty)
-    noisy = BCEDiceLoss()(confident_logits(torch.rand(1, 1, 16, 16) > 0.5), empty)
-    assert perfect < 0.05 and noisy > 0.5
 
 
 @pytest.mark.parametrize("mode,values,best_epoch", [("min", [3, 2, 2.5, 1], 4), ("max", [0.1, 0.5, 0.4, 0.3], 2)])

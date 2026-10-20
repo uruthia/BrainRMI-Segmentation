@@ -24,3 +24,13 @@ def data_cfg(cfg):
     if not resolve_path(cfg["paths"]["data_root"]).is_dir():
         pytest.skip("dataset not downloaded (see data/README.md)")
     return cfg
+
+
+@pytest.fixture
+def tiny_cfg(data_cfg):
+    """`data_cfg` for quick end-to-end runs: 64 px, one epoch, few bootstrap resamples, no figures."""
+    data_cfg["data"]["img_size"] = 64
+    data_cfg["training"]["epochs"] = 1
+    data_cfg["evaluation"]["n_prediction_samples"] = 0
+    data_cfg["evaluation"]["bootstrap"] = 10
+    return data_cfg

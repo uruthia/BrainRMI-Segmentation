@@ -8,28 +8,18 @@ A checkpoint written by train.py carries its config. Raw weights from the origin
 notebooks need --config to describe the model.
 """
 
-import argparse
 import json
 
-import matplotlib
-
-matplotlib.use("Agg")
-
-from brain_mri_seg.config import load_config  # noqa: E402
-from brain_mri_seg.engine import run_evaluation  # noqa: E402
+from brain_mri_seg.cli import add_checkpoint, config_or_checkpoint, make_parser
+from brain_mri_seg.evaluation import run_evaluation
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", help="experiment YAML file")
-    parser.add_argument("--checkpoint", help="default: models/<run_name>.pth of --config")
+    parser = make_parser(__doc__)
+    add_checkpoint(parser)
     parser.add_argument("--split", choices=["train", "val", "test"], help="default: evaluation.split")
-    parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="override config values")
     args = parser.parse_args()
-    if not (args.config or args.checkpoint):
-        parser.error("pass --config, --checkpoint or both")
-
-    cfg = load_config(args.config, args.set) if args.config else None
+    cfg = config_or_checkpoint(parser, args)
     report = run_evaluation(args.checkpoint, cfg, args.set, args.split)
     print(json.dumps(report, indent=2))
 

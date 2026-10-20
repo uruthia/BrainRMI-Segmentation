@@ -5,24 +5,28 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "brain-mri-seg"
 version = "0.2.0"
-description = "Brain tumor segmentation on the LGG MRI dataset with U-Net models and Grad-CAM"
+description = "Brain tumor segmentation on the LGG MRI dataset: U-Net variants, Attention U-Net, TransUNet and UNETR, with Grad-CAM"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "torch>=2.2",
     "segmentation-models-pytorch>=0.5,<0.6",
+    # ViT encoders of TransUNet and UNETR (also installed by segmentation-models-pytorch)
+    "timm>=1.0,<2",
     # last MIT-licensed release (its successor AlbumentationsX is AGPL)
     "albumentations==2.0.8",
     # headless only: installing opencv-python as well breaks the cv2 module
     "opencv-python-headless>=4.10,<5",
     "numpy",
     "pandas",
+    "scipy",
     "matplotlib",
     "pyyaml",
     "tqdm",
     # >=0.22.3 accepts the new, longer W&B API keys
     "wandb>=0.22.3",
     "python-dotenv",
+    "optuna>=5.0.0",
 ]
 
 [project.optional-dependencies]

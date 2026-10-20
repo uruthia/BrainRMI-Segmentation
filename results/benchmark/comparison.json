@@ -1,0 +1,11 @@
+{
+  "baseline": "unet_resnet34",
+  "runs": [
+    "unet_efficientnet_b2",
+    "unet_resnet34_tta",
+    "ensemble_r34_b2_tta"
+  ],
+  "split": "test",
+  "bootstrap": 1000,
+  "seed": 42
+}

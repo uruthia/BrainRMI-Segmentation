@@ -1,0 +1,7 @@
+# Attention U-Net: the U-Net ResNet34 with an attention gate on every skip connection (Oktay et al. 2018).
+base: ../default.yaml
+
+model:
+  arch: AttentionUnet
+
+run_name: attention_unet_resnet34

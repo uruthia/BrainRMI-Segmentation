@@ -1,0 +1,9 @@
+# Shared recipe of the ViT models (TransUNet, UNETR): AdamW with weight decay, LR warm-up and gradient clipping.
+# model.encoder_weights=imagenet (the default) loads their ImageNet-21k ViT weights from timm.
+# Not an experiment on its own: the two model files start with `base: _vit.yaml`.
+base: ../default.yaml
+
+training:
+  optimizer: {name: AdamW, params: {weight_decay: 1.0e-4}}
+  warmup_epochs: 3
+  grad_clip: 1.0

@@ -1,6 +1,7 @@
 # Default settings shared by every experiment (the recipe of the final models).
 #
-# - Experiment files start with `base: ../default.yaml` and only list what changes.
+# - Experiment files start with `base: ../default.yaml` (or a shared recipe such as _vit.yaml) and only list
+#   what changes. A key that is not in this file is an error, in a YAML file or on the command line.
 # - Any value can be overridden from the command line, e.g.
 #     python scripts/train.py --config configs/experiments/unet_resnet34.yaml --set training.lr=3.0e-4 data.limit=64
 # - Paths are relative to the repository root (absolute paths also work).
@@ -33,8 +34,8 @@ data:
     brightness_contrast_p: 0.5
 
 model:
-  arch: Unet                      # any segmentation_models_pytorch architecture
-  encoder: resnet34
+  arch: Unet                      # any segmentation_models_pytorch architecture, AttentionUnet, TransUNet or UNETR
+  encoder: resnet34               # smp encoder (TransUNet, UNETR: a label, their ViT is fixed)
   encoder_weights: imagenet       # null = random initialisation
 
 training:
@@ -46,6 +47,7 @@ training:
   scheduler: {factor: 0.5, patience: 3, min_lr: 1.0e-7}   # ReduceLROnPlateau on the monitored metric; null = off
   warmup_epochs: 0                # linear LR warm-up before the plateau scheduler takes over
   grad_clip: null                 # max gradient norm; null = no clipping
+  loss: {dice_weight: 1.0}        # BCE + dice_weight * (1 - soft Dice)
   early_stopping: {patience: 8, min_delta: 0.0}
   save_checkpoint: true           # keep the best epoch in models/<run_name>.pth
 
@@ -65,7 +67,8 @@ wandb:
   mode: online                    # online | offline | disabled (offline is used automatically without an API key)
   entity: null                    # null = your default W&B entity
   project: BrainTumor_segmentation
-  group: null
+  group: null                     # null = the model family (model.arch): Unet, AttentionUnet, TransUNet, UNETR
+  job_type: train                 # optuna for the search trials: filter final runs and trials inside a group
   tags: []
 
 evaluation:

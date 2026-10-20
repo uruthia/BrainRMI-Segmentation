@@ -6,21 +6,13 @@
 Best checkpoint -> models/<run_name>.pth; history and curves -> results/<run_name>/.
 """
 
-import argparse
-
-import matplotlib
-
-matplotlib.use("Agg")
-
-from brain_mri_seg.config import load_config  # noqa: E402
-from brain_mri_seg.engine import run_training  # noqa: E402
+from brain_mri_seg.cli import make_parser
+from brain_mri_seg.config import load_config
+from brain_mri_seg.training import run_training
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--config", required=True, help="experiment YAML file")
-    parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE", help="override config values")
-    args = parser.parse_args()
+    args = make_parser(__doc__, config_required=True).parse_args()
     best = run_training(load_config(args.config, args.set))
     print("Best epoch:", {k: round(v, 4) if isinstance(v, float) else v for k, v in best.items()})
 
