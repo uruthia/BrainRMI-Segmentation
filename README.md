@@ -115,7 +115,7 @@ data/                 README (download, license), splits/ (tracked), raw/ (datas
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
 results/              eda/ figures; <run>/ the two final models; benchmark/ every compared run; optuna/<run>/ Optuna searches
-scripts/              train, evaluate, gradcam, ensemble, compare, stat_tests, optuna_search, check_data, reproduce.sh, benchmark.sh
+scripts/              train, evaluate, gradcam, ensemble, compare, stat_tests, optuna_search, check_data, make_splits, reproduce.sh, benchmark.sh
 src/brain_mri_seg/    the package: config, data, models, training, evaluation, metrics, compare, stats, search, gradcam, ...
 tests/                pytest suite
 ```
