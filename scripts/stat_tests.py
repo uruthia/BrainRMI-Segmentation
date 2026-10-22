@@ -4,9 +4,10 @@
         --set paths.results_dir=results/benchmark
 
 Needs <results_dir>/<run>/per_slice_test.csv (written by evaluate.py and ensemble.py). For the patient Dice and
-the tumor-slice Dice it runs a Friedman test over all runs (from 3 runs on), then Wilcoxon signed-rank and
-sign-flip permutation tests of every run against the baseline (Holm-adjusted).
-Writes <results_dir>/stat_tests.{csv,md}.
+the tumor-slice Dice it runs a Friedman test over all runs (from 3 runs on) with the Nemenyi average ranks and
+critical-difference diagram, then Wilcoxon signed-rank and sign-flip permutation tests of every run against the
+baseline (Holm-adjusted).
+Writes <results_dir>/stat_tests.{csv,md} and cd_dice.pdf, cd_tumor_dice.pdf (from 3 runs on).
 """
 
 from brain_mri_seg.cli import add_run_comparison, make_parser

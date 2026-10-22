@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from brain_mri_seg.stats import (bootstrap_mean_ci, compare_pairs, friedman, holm, paired_test, patient_scores,
-                                 score_table, sign_flip_test, write_report)
+from brain_mri_seg.stats import (average_ranks, bootstrap_mean_ci, cd_cliques, compare_pairs, friedman, holm,
+                                 nemenyi_cd, paired_test, patient_scores, score_table, sign_flip_test, write_report)
 
 
 def test_holm_known_values():
@@ -70,6 +70,26 @@ def test_compare_pairs_and_friedman():
     assert friedman(scores)["p"] < 0.05
 
 
+def test_average_ranks_best_first_with_shared_ties():
+    scores = pd.DataFrame({"a": [0.9, 0.8], "b": [0.7, 0.8], "c": [0.5, 0.6]})
+    ranks = average_ranks(scores)
+    assert list(ranks.index) == ["a", "b", "c"]
+    assert ranks.to_list() == pytest.approx([1.25, 1.75, 3.0])  # patient 2: a and b tie on ranks 1 and 2
+
+
+def test_nemenyi_cd_matches_demsar_table():
+    # q_0.05 = 2.728 for 5 runs (Demšar 2006, table 5): CD = q * sqrt(k (k + 1) / (6 n))
+    assert nemenyi_cd(5, 17) == pytest.approx(2.728 * np.sqrt(30 / 102), abs=1e-3)
+    assert nemenyi_cd(5, 100) < nemenyi_cd(5, 17)  # more patients, finer resolution
+
+
+def test_cd_cliques_are_maximal_groups():
+    ranks = pd.Series({"a": 1.0, "b": 1.5, "c": 2.2, "d": 3.5})
+    assert cd_cliques(ranks, 1.0) == [["a", "b"], ["b", "c"]]  # d is alone, ["b", "c"] is not inside ["a", "b"]
+    assert cd_cliques(ranks, 3.0) == [["a", "b", "c", "d"]]
+    assert cd_cliques(ranks, 0.1) == []
+
+
 def _write_run(results_dir, run, tp):
     """A run with three slices of patients A, A, B and the given true positives (out of 10 tumor pixels)."""
     counts = pd.DataFrame({"patient": ["A", "A", "B"], "slice_num": [1, 2, 1], "tp": tp,
@@ -92,3 +112,12 @@ def test_runs_on_different_slices_are_rejected(tmp_path):
     pd.read_csv(tmp_path / "base" / "per_slice_test.csv").iloc[:2].to_csv(tmp_path / "short" / "per_slice_test.csv")
     with pytest.raises(ValueError, match="same test slices"):
         score_table(tmp_path, ["base", "short"])
+
+
+def test_report_draws_the_cd_diagram_from_three_runs(tmp_path):
+    _write_run(tmp_path, "base", [5, 6, 7])
+    _write_run(tmp_path, "other", [8, 9, 9])
+    _write_run(tmp_path, "third", [2, 3, 4])
+    text = write_report(tmp_path, "base", ["other", "third"])
+    assert "critical difference" in text
+    assert (tmp_path / "cd_dice.pdf").is_file() and (tmp_path / "cd_tumor_dice.pdf").is_file()

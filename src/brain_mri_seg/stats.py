@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from . import visualization as viz
 from .metrics import dice_from_counts, percentile_interval
 from .results import load_paired_counts
 
@@ -114,6 +115,41 @@ def friedman(scores: pd.DataFrame) -> dict[str, float] | None:
     return {"statistic": float(result.statistic), "p": float(result.pvalue)}
 
 
+def average_ranks(scores: pd.DataFrame) -> pd.Series:
+    """Mean rank of every run (column) over the patients (rows), best first. Rank 1 = highest score of the
+    patient; ties share the mean of their ranks."""
+    return scores.rank(axis=1, ascending=False).mean().sort_values()
+
+
+def nemenyi_cd(k: int, n: int, alpha: float = 0.05) -> float:
+    """Critical difference of the Nemenyi post-hoc test (Demšar 2006): two of k runs whose average ranks
+    over n patients differ by more than this are significantly different."""
+    q = stats.studentized_range.ppf(1 - alpha, k, np.inf) / np.sqrt(2)
+    return float(q * np.sqrt(k * (k + 1) / (6 * n)))
+
+
+def cd_cliques(ranks: pd.Series, cd: float) -> list[list[str]]:
+    """Maximal groups of runs (consecutive in rank order) whose average ranks span at most `cd`: no
+    significant difference inside a group. A run alone is not a group."""
+    names, values = list(ranks.index), ranks.to_numpy()
+    spans = []
+    for i in range(len(names)):
+        j = max(j for j in range(i, len(names)) if values[j] - values[i] <= cd)
+        if j > i and (not spans or j > spans[-1][1]):  # a span inside the previous one is not maximal
+            spans.append((i, j))
+    return [names[i:j + 1] for i, j in spans]
+
+
+def ranks_markdown(ranks: pd.Series, cd: float, cliques: list[list[str]], n: int) -> str:
+    lines = [f"Nemenyi post-hoc: average ranks over {n} patients (1 = best), critical difference "
+             f"CD = {cd:.2f} (alpha = 0.05). Runs farther apart than CD differ significantly.\n",
+             "| Run | Average rank |", "|---|---|"]
+    lines += [f"| {run} | {rank:.2f} |" for run, rank in ranks.items()]
+    groups = "; ".join(", ".join(group) for group in cliques) or "none"
+    lines.append(f"\nGroups with no significant difference inside: {groups}\n")
+    return "\n".join(lines)
+
+
 def compare_pairs(scores: pd.DataFrame, pairs: list[tuple[str, str]], seed: int = 0) -> pd.DataFrame:
     """`paired_test` for every (a, b) pair of columns, with Holm-adjusted p-values across the pairs."""
     rows = [{"a": a, "b": b, **paired_test(scores[a], scores[b], seed=seed)} for a, b in pairs]
@@ -147,8 +183,9 @@ def tests_markdown(table: pd.DataFrame) -> str:
 
 def write_report(results_dir: str | Path, baseline: str, runs: list[str], split: str = "test",
                  every_pair: bool = False, seed: int = 0) -> str:
-    """For every score in SCORES: Friedman over all runs, then the paired tests of every run against the
-    baseline (and of all pairs). Writes <results_dir>/stat_tests.{csv,md} and returns the markdown."""
+    """For every score in SCORES: Friedman over all runs with the Nemenyi critical-difference diagram, then
+    the paired tests of every run against the baseline (and of all pairs).
+    Writes <results_dir>/stat_tests.{csv,md} and cd_<score>.pdf, and returns the markdown."""
     results_dir = Path(results_dir)
     everyone = [baseline, *runs]
     csv_parts, md = [], []
@@ -158,6 +195,14 @@ def write_report(results_dir: str | Path, baseline: str, runs: list[str], split:
         g = friedman(scores)
         md.append(f"Friedman over all runs: chi2 = {g['statistic']:.2f}, p = {g['p']:.3f}\n" if g else
                   "Friedman over all runs: needs at least 3 runs.\n")
+        if g:
+            ranks, cd = average_ranks(scores), nemenyi_cd(scores.shape[1], len(scores))
+            cliques = cd_cliques(ranks, cd)
+            md.append(ranks_markdown(ranks, cd, cliques, len(scores)))
+            if g["p"] >= 0.05:
+                md.append("Friedman is not significant: the ranks above are descriptive only.\n")
+            fig = viz.plot_cd_diagram(ranks, cd, cliques, title=f"{metric} per patient")
+            viz.save_figure(fig, results_dir / f"cd_{metric}.pdf")
         tables = {"baseline": compare_pairs(scores, baseline_pairs(baseline, runs), seed)}
         if every_pair:
             tables["all pairs"] = compare_pairs(scores, all_pairs(everyone), seed)
