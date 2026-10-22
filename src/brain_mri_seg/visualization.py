@@ -185,3 +185,48 @@ def plot_history(history: pd.DataFrame, metric: str = "dice", mode: str = "max")
                      xytext=(4, -4), textcoords="offset points", va="top", fontsize=8, color=INK_MUTED)
     fig.tight_layout()
     return fig
+
+
+@styled
+def plot_cd_diagram(ranks: pd.Series, cd: float, cliques: list[list[str]], title: str = ""):
+    """Critical-difference diagram (Demšar 2006): the average rank of every run on an axis (1 = best, left);
+    a bar joins runs that are not significantly different (ranks within the critical difference `cd`)."""
+    ranks = ranks.sort_values()
+    k = len(ranks)
+    half = (k + 1) // 2
+    # left labels: best runs, the one nearest the centre lowest; right labels: the rest, mirrored
+    sides = [(ranks.iloc[:half], 0.4, "right"), (ranks.iloc[half:][::-1], k + 0.6, "left")]
+    clique_y = [-0.25 - 0.15 * i for i in range(len(cliques))]
+    label_top = (clique_y[-1] if cliques else -0.1) - 0.3
+    rows = max(len(side) for side, _, _ in sides)
+    fig, ax = plt.subplots(figsize=(7.5, 1.6 + 0.35 * (rows + len(cliques))))
+    ax.axis("off")
+
+    ax.plot([1, k], [0, 0], color=INK_SECONDARY, linewidth=1)
+    for tick in np.arange(1, k + 0.5, 0.5):
+        major = float(tick).is_integer()
+        ax.plot([tick, tick], [0, 0.1 if major else 0.05], color=INK_SECONDARY, linewidth=1)
+        if major:
+            ax.text(tick, 0.16, f"{tick:.0f}", ha="center", va="bottom", fontsize=8, color=INK_SECONDARY)
+    ax.text((1 + k) / 2, 0.42, "average rank (1 = best)", ha="center", va="bottom", fontsize=8, color=INK_MUTED)
+
+    ax.plot([1, 1 + cd], [0.85, 0.85], color=ORANGE, linewidth=2)
+    for end in (1, 1 + cd):
+        ax.plot([end, end], [0.8, 0.9], color=ORANGE, linewidth=1.5)
+    ax.text(1 + cd / 2, 0.93, f"CD = {cd:.2f}", ha="center", va="bottom", fontsize=8, color=ORANGE)
+
+    for group, y in zip(cliques, clique_y):
+        ax.plot([ranks[group[0]] - 0.03, ranks[group[-1]] + 0.03], [y, y], color=BLUE, linewidth=4)
+
+    for side, x_label, align in sides:
+        for row, (run, rank) in enumerate(side.items()):
+            y = label_top - 0.3 * row
+            ax.plot([rank, rank, x_label], [0, y, y], color=INK_MUTED, linewidth=1, solid_capstyle="butt")
+            pad = -0.05 if align == "right" else 0.05
+            ax.text(x_label + pad, y, f"{run} ({rank:.2f})", ha=align, va="center", fontsize=8, color=INK)
+
+    ax.set_xlim(0.4, k + 0.6)
+    ax.set_ylim(label_top - 0.3 * rows, 1.15)
+    if title:
+        ax.set_title(title, pad=4)
+    return fig
