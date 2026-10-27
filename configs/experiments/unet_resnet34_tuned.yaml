@@ -1,0 +1,22 @@
+# Best of the Optuna search (trial 24, validation score 0.8774); trained here for the full length.
+base: unet_resnet34.yaml
+run_name: unet_resnet34_tuned
+training:
+  lr: 0.0001310434079985791
+  batch_size: 16
+  optimizer:
+    name: Adam
+    params:
+      weight_decay: 5.410860016929986e-05
+  loss:
+    dice_weight: 0.6779981889281923
+  scheduler:
+    patience: 2
+  grad_clip: 1.0
+data:
+  augment:
+    rotate:
+      limit: 30
+wandb:
+  tags:
+  - tuned

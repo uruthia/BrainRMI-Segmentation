@@ -8,7 +8,7 @@ The search file is laid over the experiment, which fixes the model, its input an
 model gets its own study, folder (results/optuna/<run_name>) and tuned config
 (configs/experiments/<run_name>_tuned.yaml).
 The study is stored in <results_dir>/study.db, so an interrupted search resumes and a second call only runs the
-missing trials. Writes trials.csv, history.png and the best values as an experiment config (search.best_experiment).
+missing trials. Writes trials.csv, history.pdf and the best values as an experiment config (search.best_experiment).
 """
 
 import optuna
@@ -61,7 +61,7 @@ def main() -> None:
         study.optimize(objective, n_trials=todo)
 
     study.trials_dataframe().to_csv(out_dir / "trials.csv", index=False)
-    plot_history(study, out_dir / "history.png", metric, monitor["mode"])
+    plot_history(study, out_dir / "history.pdf", metric, monitor["mode"])
     best = study.best_trial
     best_cfg = sample_config(FixedTrial(best.params), cfg, space)
     write_best_experiment(best_cfg, space, resolve_path(search["best_experiment"]), search["experiment"],

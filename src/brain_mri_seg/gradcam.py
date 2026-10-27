@@ -97,7 +97,7 @@ class GradCAM:
 
 def run_gradcam(checkpoint: str | Path | None = None, cfg: dict | None = None,
                 overrides: Iterable[str] = ()) -> list[Path]:
-    """Grad-CAM figures for tumor slices of one split -> results/<run_name>/gradcam[_abs][_<layer>]/*.png."""
+    """Grad-CAM figures for tumor slices of one split -> results/<run_name>/gradcam[_abs][_<layer>]/*.pdf."""
     model, cfg, _ = load_for_inference(checkpoint or checkpoint_path(cfg), cfg, overrides)
     g, pp = cfg["gradcam"], cfg["postprocess"]
 
@@ -114,5 +114,5 @@ def run_gradcam(checkpoint: str | Path | None = None, cfg: dict | None = None,
             pred = binarize(prob, pp["threshold"], pp["min_area"])
             name = slice_name(dataset.df.iloc[idx])
             fig = viz.plot_gradcam(image, heatmap, mask, pred, title=f"{cfg['run_name']} | {name}")
-            saved.append(viz.save_figure(fig, out_dir / f"{name}.png"))
+            saved.append(viz.save_figure(fig, out_dir / f"{name}.pdf"))
     return saved

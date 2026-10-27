@@ -9,7 +9,7 @@
 # Resumable: the study lives in results/optuna/<run_name>/study.db, a second run only adds the missing trials.
 
 paths:
-  results_dir: null                 # null = results/optuna/<run_name>: trial folders, study.db, trials.csv, history.png
+  results_dir: null                 # null = results/optuna/<run_name>: trial folders, study.db, trials.csv, history.pdf
 
 training:
   epochs: 15

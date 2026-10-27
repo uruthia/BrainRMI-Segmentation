@@ -81,7 +81,7 @@ def test_train_evaluate_gradcam_end_to_end(tiny_cfg):
     best = run_training(cfg)
     run_dir = Path(cfg["paths"]["results_dir"]) / cfg["run_name"]
     assert checkpoint_path(cfg).is_file()
-    assert {"config.yaml", "history.csv", "curves.png", "calibration.csv"} <= {p.name for p in run_dir.iterdir()}
+    assert {"config.yaml", "history.csv", "curves.pdf", "calibration.csv"} <= {p.name for p in run_dir.iterdir()}
     assert best["epoch"] in (1, 2)
     _, saved_cfg = load_checkpoint(checkpoint_path(cfg))
     assert saved_cfg["postprocess"]["threshold"] in cfg["calibration"]["thresholds"]

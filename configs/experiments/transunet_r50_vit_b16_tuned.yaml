@@ -1,0 +1,22 @@
+# Best of the Optuna search (trial 17, validation score 0.8841); trained here for the full length.
+base: transunet_r50_vit_b16.yaml
+run_name: transunet_r50_vit_b16_tuned
+training:
+  lr: 3.871862092791417e-05
+  batch_size: 8
+  optimizer:
+    name: Adam
+    params:
+      weight_decay: 6.806702216337128e-06
+  loss:
+    dice_weight: 0.7859413313988112
+  scheduler:
+    patience: 1
+  grad_clip: 1.0
+data:
+  augment:
+    rotate:
+      limit: 17
+wandb:
+  tags:
+  - tuned

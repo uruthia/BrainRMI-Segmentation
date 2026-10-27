@@ -1,0 +1,22 @@
+# Best of the Optuna search (trial 27, validation score 0.8807); trained here for the full length.
+base: unet_efficientnet_b2.yaml
+run_name: unet_efficientnet_b2_tuned
+training:
+  lr: 0.0004819135258478043
+  batch_size: 16
+  optimizer:
+    name: Adam
+    params:
+      weight_decay: 2.0785803193957628e-05
+  loss:
+    dice_weight: 1.1402099936671775
+  scheduler:
+    patience: 2
+  grad_clip: 1.0
+data:
+  augment:
+    rotate:
+      limit: 7
+wandb:
+  tags:
+  - tuned
