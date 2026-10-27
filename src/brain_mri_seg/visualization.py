@@ -127,9 +127,17 @@ def _outlines_panel(ax, image_bgr, mask, pred):
 
 
 @styled
-def plot_prediction(image_bgr, mask, prob, pred, title: str = ""):
-    """Ground truth vs predicted outline (`pred`: the post-processed mask) on the slice, and the tumor probability."""
-    fig, axes = plt.subplots(1, 2, figsize=(8, 4.2))
+def plot_prediction(image_bgr, mask, prob, pred, title: str = "", show_mask: bool = False):
+    """Ground truth vs predicted outline (`pred`: the post-processed mask) on the slice, and the tumor probability.
+
+    show_mask=True adds the ground-truth mask on its own as a first panel.
+    """
+    fig, axes = plt.subplots(1, 3 if show_mask else 2, figsize=(12 if show_mask else 8, 4.2))
+    if show_mask:
+        axes[0].imshow(mask, cmap="gray", vmin=0, vmax=1, interpolation="nearest")
+        axes[0].set_title("Ground truth")
+        axes[0].axis("off")
+        axes = axes[1:]
     _outlines_panel(axes[0], image_bgr, mask, pred)
     im = axes[1].imshow(prob, cmap=SEQUENTIAL, vmin=0, vmax=1)
     axes[1].set_title("Tumor probability")

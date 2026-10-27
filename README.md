@@ -36,13 +36,15 @@ Same split, one training run each. The U-Nets use the default recipe; Attention 
 | Attention U-Net ResNet34 (tuned) | 0.869 | −0.018 (−0.066, +0.013) | 0.777 | within noise |
 | TransUNet R50-ViT-B/16 (tuned) | 0.890 | +0.003 (−0.040, +0.036) | 0.805 | within noise |
 | UNETR ViT-B/16 (tuned) | 0.873 | −0.014 (−0.039, +0.007) | 0.766 | within noise |
+| FLAIR threshold, z-score (no DL) | 0.517 | −0.370 (−0.495, −0.291) | 0.518 | worse |
 
 - Only the two-encoder TTA ensemble is clearly better; flip TTA alone gives a small, consistent gain that just touches 0.
 - TransUNet has the best tumor-slice Dice and detection accuracy (96.9%) but is within noise of the baseline. The tuned models flag more empty slices (2.0–2.6% against 0.9%).
 - The same Optuna search did not improve the two U-Nets (Dice 0.879 for ResNet34, 0.897 for EfficientNet-B2), so they are left out of the tables.
 - Retraining the same model moves Dice by about ±0.01, so single runs cannot separate small differences.
 - TTA and ensembles reuse the trained checkpoints; their threshold and minimum area are calibrated again on the validation split.
-- Significance tests (`scripts/stat_tests.py`, one score per patient, 17 patients) over the baseline, EfficientNet-B2 and the three tuned models: the Friedman test is significant (patient Dice p = 0.027, tumor-slice Dice p = 0.018). On the Nemenyi average ranks (critical difference 1.48), TransUNet is first (2.41 Dice, 2.06 tumor-slice Dice) and UNETR last (3.94, 3.88). Only this pair differs significantly, also with Wilcoxon + Holm on patient Dice (+0.038, p = 0.011, TransUNet better in 15 of 17 patients). Against the baseline no model survives Holm correction. With 17 patients the power is low: "not significant" does not mean "equal". Full tables: `results/benchmark/stat_tests.md`; critical-difference diagrams: `results/benchmark/cd_dice.pdf`, `cd_tumor_dice.pdf`.
+- The non-deep-learning baseline shows what the networks add: −0.37 Dice, worse in all 17 patients, and tumor flagged on 29% of the tumor-free slices. Its main errors are the bright scalp where the rough brain mask leaks into it, and tumors that are not hyperintense on FLAIR.
+- Significance tests (`scripts/stat_tests.py`, one score per patient, 17 patients) over the baseline, EfficientNet-B2, the three tuned models and the threshold baseline: the Friedman test is significant (p < 0.001 for patient Dice and tumor-slice Dice). On the Nemenyi average ranks (critical difference 1.83 with 6 runs), the networks form one group (TransUNet first: 2.41 Dice, 2.12 tumor-slice Dice; UNETR last of them: 3.94, 3.94) and the threshold is last (5.94, 5.71); on tumor-slice Dice it is not separated from UNETR. With Wilcoxon + Holm on patient Dice (15 pairs), TransUNet still beats UNETR (+0.038, p = 0.011, better in 15 of 17 patients); against the U-Net ResNet34 baseline only the threshold differs (p < 0.001). Adding the weak baseline widens the critical difference (it was 1.48 over the five networks), so the Nemenyi test no longer separates TransUNet from UNETR. With 17 patients the power is low: "not significant" does not mean "equal". Full tables: `results/benchmark/stat_tests.md`; critical-difference diagrams: `results/benchmark/cd_dice.pdf`, `cd_tumor_dice.pdf`.
 - Reproduce with `scripts/benchmark.sh` (default recipes; the three transformer and attention models take several hours on an Apple M-series GPU). Tuned models: `scripts/train.py` and `scripts/evaluate.py` with `configs/experiments/<run>_tuned.yaml` and `--set paths.results_dir=results/benchmark`. Paired comparison of the baseline, EfficientNet-B2 and the tuned models: `results/benchmark/comparison.md`; per-run reports: `results/benchmark/<run>/` (metrics and per-slice counts; trained variants also their history and curves, TTA and ensembles their re-calibration).
 
 ## Quick start
@@ -76,6 +78,7 @@ Without [uv](https://docs.astral.sh/uv/): Python 3.12 and `pip install -e ".[dev
 - **Loss**: BCE + soft Dice computed over the whole batch, so tumor-free slices still give a signal.
 - **Training**: Adam (lr 1e-4, batch 16), ReduceLROnPlateau and early stopping; the kept epoch has the best validation Dice.
 - **Post-processing**: pixels above a probability threshold, then connected components below a minimum area are removed. Both are chosen on the validation split and stored in the checkpoint.
+- **Threshold baseline** (no deep learning, `src/brain_mri_seg/baselines.py`): FLAIR only, as the lesions are hyperintense there. The images are not skull-stripped, so each slice gets a rough brain mask: pixels above 10% of the patient's brightest voxel, eroded, largest component, grown back, holes filled. It marks the pixels whose FLAIR z-score over the patient's brain is above k. k and the minimum area are chosen on the validation split (k = 0.8, min area 512 px). There is no standard k for gliomas: white-matter-lesion work uses 1.4–4 SD of normal white matter, and Otsu on BraTS FLAIR reaches Dice ≈ 0.44 ([François & Tinarrage](https://arxiv.org/abs/2401.01160)). For reference, [Buda et al. 2019](https://arxiv.org/abs/1906.03720) report 82% mean Dice with a U-Net on this dataset.
 - **Grad-CAM**: standard and "+ ABS" (absolute gradients) on any encoder or decoder layer; see [notebooks/03_gradcam.ipynb](notebooks/03_gradcam.ipynb).
 
 ## Usage
@@ -86,6 +89,7 @@ python scripts/evaluate.py --config configs/experiments/unet_resnet34.yaml      
 python scripts/gradcam.py --config configs/experiments/unet_resnet34.yaml --set gradcam.use_abs_gradients=true
 python scripts/optuna_search.py --config configs/optuna_search.yaml --experiment configs/experiments/unetr_vit_b16.yaml   # Optuna search on one model (resumable), best values -> configs/experiments/<run>_tuned.yaml
 python scripts/ensemble.py --checkpoints models/unet_resnet34.pth --tta --name unet_resnet34_tta   # flip TTA / ensembles
+python scripts/threshold_baseline.py --config configs/experiments/threshold_zscore.yaml   # non-DL FLAIR threshold baseline
 python scripts/compare.py --baseline unet_resnet34 --runs unet_resnet34_tta --set paths.results_dir=results/benchmark   # paired bootstrap vs a baseline
 python scripts/stat_tests.py --baseline unet_resnet34 --runs unet_resnet34_tta ensemble_r34_b2_tta --set paths.results_dir=results/benchmark   # Friedman + CD diagram, Wilcoxon / permutation tests per patient
 scripts/benchmark.sh                                                              # the improvements table above
@@ -119,8 +123,8 @@ data/                 README (download, license), splits/ (tracked), raw/ (datas
 models/               checkpoints (not tracked), README
 notebooks/            01 data, 02 evaluation, 03 Grad-CAM
 results/              eda/ figures; <run>/ the two final models; benchmark/ every compared run; optuna/<run>/ Optuna searches
-scripts/              train, evaluate, gradcam, ensemble, compare, stat_tests, optuna_search, check_data, make_splits, reproduce.sh, benchmark.sh
-src/brain_mri_seg/    the package: config, data, models, training, evaluation, metrics, compare, stats, search, gradcam, ...
+scripts/              train, evaluate, gradcam, ensemble, threshold_baseline, compare, stat_tests, optuna_search, check_data, make_splits, reproduce.sh, benchmark.sh
+src/brain_mri_seg/    the package: config, data, models, training, evaluation, metrics, compare, stats, search, baselines, gradcam, ...
 tests/                pytest suite
 ```
 

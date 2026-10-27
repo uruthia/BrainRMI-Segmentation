@@ -1,0 +1,72 @@
+{
+  "baseline": {
+    "k_min": 0.0,
+    "k_max": 4.0,
+    "k_step": 0.1,
+    "min_areas": [
+      0,
+      16,
+      32,
+      64,
+      128,
+      256,
+      512,
+      1024,
+      2048
+    ],
+    "brain_mask": {
+      "fg_fraction": 0.1,
+      "radius": 5,
+      "erode": 2
+    }
+  },
+  "split": "test",
+  "slices": 523,
+  "patients": 17,
+  "postprocess": {
+    "threshold": 0.8,
+    "min_area": 512
+  },
+  "loss": null,
+  "dice": 0.5172615705550211,
+  "iou": 0.34885557714224974,
+  "pixel_acc": 0.9871316475804404,
+  "detection_acc": 0.7208413001912046,
+  "tumor_dice": 0.5183614118379197,
+  "empty_fp_rate": 0.2914285714285714,
+  "ci95": {
+    "dice": [
+      0.3860075773368627,
+      0.5943912767792358
+    ],
+    "iou": [
+      0.2391632006245769,
+      0.42287108111543986
+    ],
+    "pixel_acc": [
+      0.9831433613721929,
+      0.9907439409677415
+    ],
+    "detection_acc": [
+      0.67529254355884,
+      0.7680333079074497
+    ],
+    "tumor_dice": [
+      0.4065483158931655,
+      0.6114819103306067
+    ],
+    "empty_fp_rate": [
+      0.22309587813620074,
+      0.3613024331168116
+    ]
+  },
+  "provenance": {
+    "git_commit": "48d1145e1e7f509b20ea1b2266c3fbd97e71de00",
+    "git_dirty": true,
+    "python": "3.12.14",
+    "torch": "2.14.1",
+    "segmentation_models_pytorch": "0.5.0",
+    "albumentations": "2.0.8",
+    "device": "cpu"
+  }
+}

@@ -27,7 +27,13 @@ for experiment in "${trained[@]}"; do
     python scripts/evaluate.py --config "$config" --set "${common[@]}"
 done
 
+# non-deep-learning baseline: FLAIR z-score threshold, calibrated on val
+baselines=(threshold_zscore)
+for experiment in "${baselines[@]}"; do
+    python scripts/threshold_baseline.py --config "configs/experiments/${experiment}.yaml" --set "${common[@]}"
+done
+
 # every run against the baseline
-runs=(unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta "${trained[@]}")
+runs=(unet_efficientnet_b2 unet_resnet34_tta ensemble_r34_b2_tta "${trained[@]}" "${baselines[@]}")
 python scripts/compare.py --baseline unet_resnet34 --set "${common[@]}" --runs "${runs[@]}"
 python scripts/stat_tests.py --baseline unet_resnet34 --all-pairs --set "${common[@]}" --runs "${runs[@]}"
