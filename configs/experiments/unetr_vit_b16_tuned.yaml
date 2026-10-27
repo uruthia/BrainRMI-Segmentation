@@ -1,0 +1,22 @@
+# Best of the Optuna search (trial 15, validation score 0.8499); trained here for the full length.
+base: unetr_vit_b16.yaml
+run_name: unetr_vit_b16_tuned
+training:
+  lr: 9.380856072334239e-05
+  batch_size: 32
+  optimizer:
+    name: AdamW
+    params:
+      weight_decay: 1.3808642676097868e-05
+  loss:
+    dice_weight: 0.6730274469006504
+  scheduler:
+    patience: 1
+  grad_clip: 1.0
+data:
+  augment:
+    rotate:
+      limit: 12
+wandb:
+  tags:
+  - tuned

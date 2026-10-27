@@ -75,7 +75,7 @@ def styled(plot_function):
 
 
 def save_figure(fig, path: str | Path, dpi: int = 150, close: bool = True) -> Path:
-    """Write `fig` as PNG (parent folders are created). Keep it open with close=False in notebooks."""
+    """Write `fig` to `path` (PDF in this project) (parent folders are created). Keep it open with close=False in notebooks."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=dpi, bbox_inches="tight")

@@ -50,7 +50,7 @@ def run_evaluation(checkpoint: str | Path | None = None, cfg: dict | None = None
     """Metrics of a checkpoint on one split, with patient-level bootstrap intervals and a few prediction figures.
 
     Writes results/<run_name>/{metrics_<split>.json, per_patient_<split>.csv, per_slice_<split>.csv,
-    predictions/*.png}. The checkpoint defaults to models/<run_name>.pth of `cfg`; its calibrated post-processing is used.
+    predictions/*.pdf}. The checkpoint defaults to models/<run_name>.pth of `cfg`; its calibrated post-processing is used.
     """
     checkpoint = checkpoint or checkpoint_path(cfg)
     model, cfg, device = load_for_inference(checkpoint, cfg, overrides)
@@ -67,7 +67,7 @@ def run_evaluation(checkpoint: str | Path | None = None, cfg: dict | None = None
         name = slice_name(dataset.df.iloc[idx])
         fig = viz.plot_prediction(image, mask, probs[idx].astype(np.float32), preds[idx],
                                   title=f"{cfg['run_name']} | {name}")
-        viz.save_figure(fig, run_dir(cfg) / "predictions" / f"{name}.png")
+        viz.save_figure(fig, run_dir(cfg) / "predictions" / f"{name}.pdf")
     return report
 
 

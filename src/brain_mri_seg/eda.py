@@ -63,7 +63,7 @@ def _count_bars(ax, series: pd.Series, title: str):
 @styled
 def plot_demographics(patients: pd.DataFrame):
     """Per-patient gender, race, ethnicity (codes as stored in data.csv) and age at diagnosis."""
-    fig, axes = plt.subplots(2, 2, figsize=(10, 7))
+    fig, axes = plt.subplots(2, 2, figsize=(7, 5))
     _count_bars(axes[0, 0], patients["gender"], "Gender (code)")
     _count_bars(axes[0, 1], patients["race"], "Race (code)")
     _count_bars(axes[1, 0], patients["ethnicity"], "Ethnicity (code)")

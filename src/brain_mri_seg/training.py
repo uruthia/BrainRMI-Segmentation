@@ -101,7 +101,7 @@ def run_training(cfg: dict, on_epoch: Callable[[int, dict], None] | None = None)
     """Train one model as described by `cfg`. Returns the metrics of the best epoch.
 
     The best epoch is the one with the best training.monitor value on the validation split.
-    Writes results/<run_name>/{config.yaml, history.csv, curves.png, calibration.csv} and, if
+    Writes results/<run_name>/{config.yaml, history.csv, curves.pdf, calibration.csv} and, if
     training.save_checkpoint, the best epoch to models/<run_name>.pth.
     `on_epoch(epoch, val_metrics)` is called after every epoch; an exception it raises (e.g. to prune a
     hyper-parameter search trial) ends the training.
@@ -175,5 +175,5 @@ def run_training(cfg: dict, on_epoch: Callable[[int, dict], None] | None = None)
 
     history = pd.DataFrame(history)
     history.to_csv(out_dir / "history.csv", index=False)
-    viz.save_figure(viz.plot_history(history, **monitor), out_dir / "curves.png")
+    viz.save_figure(viz.plot_history(history, **monitor), out_dir / "curves.pdf")
     return {"run_name": cfg["run_name"], **best}

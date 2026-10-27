@@ -20,6 +20,7 @@ env/
 # Dataset (download instructions in data/README.md)
 data/raw/
 data/splits_new/
+results/
 
 # Model checkpoints (too large for git, see models/README.md)
 models/*
