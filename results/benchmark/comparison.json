@@ -2,8 +2,10 @@
   "baseline": "unet_resnet34",
   "runs": [
     "unet_efficientnet_b2",
-    "unet_resnet34_tta",
-    "ensemble_r34_b2_tta"
+    "attention_unet_resnet34_tuned",
+    "transunet_r50_vit_b16_tuned",
+    "unetr_vit_b16_tuned",
+    "threshold_zscore"
   ],
   "split": "test",
   "bootstrap": 1000,

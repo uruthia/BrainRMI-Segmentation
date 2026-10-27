@@ -63,6 +63,17 @@ calibration:
   thresholds: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
   min_areas: [0, 16, 32, 64, 128, 256]
 
+# Non-deep-learning baseline (scripts/threshold_baseline.py): tumor where the FLAIR z-score over the patient's
+# brain (a rough mask) is above k.
+# k and postprocess.min_area are chosen on calibration.split, as for the networks, but on wider grids:
+# the best values on val (k ~ 0.8, min_area ~ 512) lie outside the networks' grid.
+baseline:
+  k_min: 0.0                      # grid of k tried on calibration.split
+  k_max: 4.0
+  k_step: 0.1
+  min_areas: [0, 16, 32, 64, 128, 256, 512, 1024, 2048]
+  brain_mask: {fg_fraction: 0.1, radius: 5, erode: 2}   # head = FLAIR > fg_fraction * volume max; pixels
+
 wandb:
   mode: online                    # online | offline | disabled (offline is used automatically without an API key)
   entity: null                    # null = your default W&B entity

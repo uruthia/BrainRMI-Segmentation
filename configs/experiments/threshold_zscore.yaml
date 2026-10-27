@@ -1,0 +1,4 @@
+# Non-deep-learning baseline: tumor where the FLAIR z-score over the patient's brain is above k (k chosen on val).
+#   python scripts/threshold_baseline.py --config configs/experiments/threshold_zscore.yaml
+base: ../default.yaml
+run_name: threshold_zscore

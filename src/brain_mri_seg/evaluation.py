@@ -60,7 +60,7 @@ def run_evaluation(checkpoint: str | Path | None = None, cfg: dict | None = None
     dataset = loader.dataset
     probs, masks, loss = predict_split(model, loader, device, build_loss(cfg["training"]))
     header = {"checkpoint": display_path(checkpoint)}
-    report, preds = _report(cfg, split, header, probs, masks, dataset.df, loss, device)
+    report, preds = write_split_report(cfg, split, header, probs, masks, dataset.df, loss, device)
 
     for idx in select_samples(dataset.df, cfg["evaluation"]["n_prediction_samples"], seed=cfg["seed"]):
         image, mask = dataset.raw(idx)
@@ -71,9 +71,11 @@ def run_evaluation(checkpoint: str | Path | None = None, cfg: dict | None = None
     return report
 
 
-def _report(cfg: dict, split: str, header: dict, probs, masks, df: pd.DataFrame, loss, device) -> tuple[dict, np.ndarray]:
+def write_split_report(cfg: dict, split: str, header: dict, probs, masks, df: pd.DataFrame, loss,
+                       device) -> tuple[dict, np.ndarray]:
     """Post-process `probs` with cfg["postprocess"], score them against `masks` and write the reports.
 
+    `probs` may be any per-pixel score (the threshold baselines pass z-scores), `df` the split's rows in their order.
     Writes results/<run_name>/{metrics_<split>.json, per_patient_<split>.csv, per_slice_<split>.csv}.
     Returns the report and the binary predictions.
     """
@@ -139,5 +141,5 @@ def run_ensemble_evaluation(checkpoints: list[str | Path], name: str, tta: bool 
     table.to_csv(run_dir(cfg) / "calibration.csv", index=False)
     header = {"checkpoints": [display_path(p) for p in checkpoints], "tta": tta}
     df, masks = frames[eval_split]
-    report, _ = _report(cfg, eval_split, header, probs[eval_split], masks, df, None, device)
+    report, _ = write_split_report(cfg, eval_split, header, probs[eval_split], masks, df, None, device)
     return report
